@@ -100,6 +100,10 @@ def main(argv=None) -> int:
     meta = C.load_yaml("data/strategy_meta.yaml")
     overrides = C.load_yaml("data/overrides.yaml")
     state = load_json(STATE, {"funds": {}, "info": {}, "info_refreshed": None, "baseline_done": False})
+    if state.get("baseline_done") and not any(v.get("baseline") for v in state["funds"].values()):
+        # 기준선 플래그 도입 전 상태: 이미 있던 종목은 기준선 편입으로 본다(전 종목 '신규' 방지)
+        for v in state["funds"].values():
+            v["baseline"] = True
     status: dict = {}
     today = datetime.now(KST).strftime("%Y-%m-%d")
 
@@ -121,10 +125,12 @@ def main(argv=None) -> int:
         f["issuer"] = C.issuer_of(f["market"], f["name"])
         C.merge_meta(f, meta)
         st = state["funds"].setdefault(f["id"], {"first_seen": today})
+        if not state["baseline_done"]:
+            st["baseline"] = True  # 첫 실데이터 빌드 = 기준선 편입 → 신규 배지 제외
         st["last_seen"] = today
         st["name"] = f["name"]
         f["first_seen"] = st["first_seen"]
-        f["is_new"] = state["baseline_done"] and (
+        f["is_new"] = state["baseline_done"] and not st.get("baseline") and (
             datetime.fromisoformat(today) - datetime.fromisoformat(st["first_seen"])).days <= NEW_DAYS
     state["baseline_done"] = True
     live_ids = {f["id"] for f in funds}
