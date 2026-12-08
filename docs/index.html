@@ -240,7 +240,7 @@ function sortRows(rows) {
   });
 }
 
-const nameCell = f => `<span class="nmw"><span class="tag ${f.market.toLowerCase()}" title="${f.market === "KR" ? "국내 상장" : "미국 상장"}">${f.market === "KR" ? "국내" : "미국"}</span>${f.is_new ? ' <span class="tag new">NEW</span>' : ""}${f.erosion_alert ? ` <span class="tag alert" title="${CC.esc((f.erosion_reasons || []).join(" / "))}">⚠</span>` : ""} <span class="tk">${f.ticker}</span><a href="#" data-open="${f.id}">${CC.esc(f.name)}</a></span>`;
+const nameCell = f => `<span class="nmw"><span class="tag ${f.market.toLowerCase()}" title="${f.market === "KR" ? "국내 상장" : "미국 상장"}">${f.market === "KR" ? "국내" : "미국"}</span>${f.is_new ? ' <span class="tag new">NEW</span>' : ""}${f.erosion_alert ? ` <span class="tag alert" title="${CC.esc((f.erosion_reasons || []).join(" / "))}">⚠</span>` : ""} <span class="tk">${f.ticker}</span><a href="#" data-open="${f.id}" title="${CC.esc(f.name)}">${CC.esc(f.name)}</a></span>`;
 
 function render() {
   const rows = sortRows(filtered());
