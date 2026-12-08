@@ -189,7 +189,7 @@ def main(argv=None) -> int:
             hist = S.yf_history([f["yf"] for f in funds])
             status["prices"] = f"yfinance {len(hist)}/{len(funds)}"
         except Exception as e:  # noqa: BLE001
-            status["prices"] = f"yfinance FAIL: {e}"
+            status["prices"] = f"FAIL yfinance: {e}"
         for f in funds:
             try:
                 attach_perf(f, hist.get(f["yf"]), bench_tr, kr_ctx)
@@ -278,8 +278,8 @@ def summarize_health(status: dict) -> dict:
     - WARN: optional 패널(변동성 등) 미수집 — 보드는 정상, 참고용으로만 남긴다
     - ok / fallback / skip: 정상 (1순위 실패 후 대체 소스에서 성공한 경우 포함)
     """
-    fails = [k for k, v in status.items() if "FAIL" in str(v)]
-    warnings = [k for k, v in status.items() if "WARN" in str(v)]
+    fails = [k for k, v in status.items() if str(v).startswith("FAIL")]
+    warnings = [k for k, v in status.items() if str(v).startswith("WARN")]
     health = "ok" if not fails else ("degraded" if len(fails) <= 3 else "error")
     return {"health": health, "fails": fails, "warnings": warnings}
 

@@ -155,7 +155,7 @@ def test_health_fallback_and_optional(monkeypatch):
 def test_health_levels():
     assert B.summarize_health({"a": "ok X", "b": "fallback Y ← 실패: X: no data",
                                "c": "skip KRX_API_KEY 미설정"})["health"] == "ok"
-    assert B.summarize_health({"prices": "yfinance FAIL: timeout"})["health"] == "degraded"
+    assert B.summarize_health({"prices": "FAIL yfinance: timeout"})["health"] == "degraded"
     assert B.summarize_health({"bench_KOSPI200_tr": "WARN 지수 미수집"})["health"] == "ok"
     s = B.summarize_health({f"b{i}": "FAIL x" for i in range(4)})
     assert s["health"] == "error" and len(s["fails"]) == 4
