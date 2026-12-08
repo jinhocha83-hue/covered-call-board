@@ -92,7 +92,7 @@ const median = a => { const s = a.filter(v => v != null && !Number.isNaN(v)).sor
 const CORE = ["core"];
 const COLS = [
   { k: "sel", l: "", cls: "sel", views: CORE },
-  { k: "name", l: "종목 / 티커", cls: "namec", views: CORE, sort: f => f.name },
+  { k: "name", l: "종목 / 티커", cls: "namec", views: CORE, tip: "시장 태그 · 티커 · 종목명 (클릭하면 상세). 컬럼은 가로 스크롤해도 고정", sort: f => f.name },
   { k: "issuer", l: "운용사", cls: "issuer", views: CORE, tip: "운용사(원명은 마우스 오버)", sort: f => f.issuer || "",
     render: f => `<span title="${CC.esc(f.issuer || "")}">${CC.esc(CC.issuerShort(f))}</span>` },
   { k: "benchmark", l: "비교지수", cls: "bench", views: CORE, tip: "추종·비교 기초지수", sort: f => benchText(f),
@@ -240,7 +240,7 @@ function sortRows(rows) {
   });
 }
 
-const nameCell = f => `<span class="nmw">${f.is_new ? '<span class="tag new">NEW</span> ' : ""}${f.erosion_alert ? `<span class="tag alert" title="${CC.esc((f.erosion_reasons || []).join(" / "))}">⚠</span> ` : ""}<span class="tk">${f.ticker}</span><a href="#" data-open="${f.id}">${CC.esc(f.name)}</a></span>`;
+const nameCell = f => `<span class="nmw"><span class="tag ${f.market.toLowerCase()}" title="${f.market === "KR" ? "국내 상장" : "미국 상장"}">${f.market === "KR" ? "국내" : "미국"}</span>${f.is_new ? ' <span class="tag new">NEW</span>' : ""}${f.erosion_alert ? ` <span class="tag alert" title="${CC.esc((f.erosion_reasons || []).join(" / "))}">⚠</span>` : ""} <span class="tk">${f.ticker}</span><a href="#" data-open="${f.id}">${CC.esc(f.name)}</a></span>`;
 
 function render() {
   const rows = sortRows(filtered());

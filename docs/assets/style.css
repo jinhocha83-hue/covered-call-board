@@ -134,7 +134,7 @@ td.name a:hover { color: var(--accent); text-decoration: underline; }
 .board td.issuer, .board th.issuer { font-size: 12px; }
 .board td.bench span { max-width: 92px; }
 .board td.issuer, .board th.issuer { min-width: 56px; color: var(--text-secondary); }
-.board td.namec .nmw { display: inline-block; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.board td.namec .nmw { display: inline-block; max-width: 268px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .board td.bench, .board th.bench { max-width: 96px; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
 .board td .sub2 { color: var(--text-muted); font-size: 10.5px; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .board th { white-space: nowrap; }
