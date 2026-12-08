@@ -22,8 +22,24 @@ const CC = (() => {
     return `<span class="tag ${t[0]}" title="${esc(f.meta_source)}">${t[1]}</span>`;
   };
   function aumText(f) {
-    if (f.market === "KR") return f.aum_krw_100m != null ? `${fmt(f.aum_krw_100m, 0)}억` : "–";
-    return f.aum_usd != null ? `$${fmt(f.aum_usd / 1e6, 0)}M` : "–";
+    if (f.market === "KR") {
+      const a = f.aum_krw_100m;
+      if (a == null) return "–";
+      return a >= 10000 ? `${fmt(a / 10000, 1)}조` : `${fmt(a, 0)}억`;
+    }
+    if (f.aum_usd == null) return "–";
+    return f.aum_usd >= 1e9 ? `$${fmt(f.aum_usd / 1e9, 2)}B` : `$${fmt(f.aum_usd / 1e6, 0)}M`;
+  }
+  // 운용사 짧은 표기 — 목록 폭을 줄이기 위해 법인격·'자산운용' 접미사를 떼고 title에 원명을 남긴다
+  const ISSUER_CUT = [/\s*투자자산운용$/, /\s*자산운용$/, /\s*Investment Management( LLC)?$/i, /\s*Asset Management( LLC)?$/i,
+    /\s*Global Investments$/i, /\s*Advisors (LLC|Inc\.?)$/i, /\s*Group LLC$/i, /\s*Capital Management$/i,
+    /\s*Management (LLC|Company|ETF)$/i, /\s*ETFs?$/i, /\s*Funds$/i, /\s*Advisors$/i, /\s*,?\s*(LLC|Inc\.?)$/, /\s*AG$/, /\s*AM$/];
+  function issuerShort(f) {
+    const s = String(f.issuer || "").trim();
+    if (!s) return "–";
+    let t = s;
+    for (const re of ISSUER_CUT) t = t.replace(re, "");
+    return t.trim() || s;
   }
   const aumKrw = (f, fx = 1400) => f.market === "KR" ? (f.aum_krw_100m || 0) * 1e8 : (f.aum_usd || 0) * fx;
   const atvText = f => f.atv20 == null ? "–" : f.market === "KR" ? `${fmt(f.atv20, 1)}억` : `$${fmt(f.atv20, 1)}M`;
@@ -65,5 +81,6 @@ const CC = (() => {
     scales: { x: { ticks: { color: css("--text-secondary"), maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } },
               y: { ticks: { color: css("--text-secondary"), callback: fmtY }, grid: { color: css("--grid") } } }, ...extra });
   const legend = (el, items) => { el.innerHTML = items.map(x => `<span><i class="${x.dash ? "dash" : ""}" style="background:${x.dash ? "" : x.color}"></i>${esc(x.name)}</span>`).join(""); };
-  return { j, css, series, fmt, pct, cls, esc, BENCH, aumText, aumKrw, atvText, atvKrw100m, ratioText, statusBadge, distSrc, nextDist, header, qs, csv, chartBase, legend };
+  return { j, css, series, fmt, pct, cls, esc, BENCH, aumText, aumKrw, atvText, atvKrw100m, ratioText, statusBadge, distSrc, nextDist,
+           issuerShort, header, qs, csv, chartBase, legend };
 })();

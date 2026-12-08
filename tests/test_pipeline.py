@@ -210,6 +210,20 @@ def test_dist_pattern_and_history():
     assert len(h["m"]) <= 25 and abs(h["pct"][-1] - 1.0) < 1e-9
 
 
+def test_dist_recent():
+    """최근 분배율 = 직전 분배 1회의 분배율을 최근 1년 지급횟수로 연환산."""
+    idx = pd.bdate_range("2026-01-01", periods=40)
+    close = pd.Series(1000.0, index=idx)
+    div = pd.Series(0.0, index=idx)
+    div.iloc[[10, 30]] = 10.0
+    r = M.dist_recent(close, div, 12)
+    assert r["pct"] == 1.0 and r["annualized"] == 12.0 and r["n"] == 12
+    assert r["date"] == idx[30].strftime("%Y-%m-%d")
+    # 지급횟수를 넘기지 않으면 분배 이력에서 직접 센다
+    assert M.dist_recent(close, div)["n"] == 2 and M.dist_recent(close, div)["annualized"] == 2.0
+    assert M.dist_recent(close, None) is None
+
+
 def test_erosion():
     assert M.erosion_check({"1y": -3}, -18, 14, 5)  # 3개 사유 모두
     assert len(M.erosion_check({"1y": -3}, -18, 14, 5)) == 3

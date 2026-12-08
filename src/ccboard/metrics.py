@@ -69,6 +69,29 @@ def dist_count_ttm(div: pd.Series) -> int:
     return int(((div.index > end - pd.Timedelta(days=365)) & (div > 0)).sum())
 
 
+def dist_recent(close: pd.Series, div: pd.Series | None, count_ttm: int | None = None) -> dict | None:
+    """직전 분배 1회의 분배율(%)과 그 연환산 분배율(%/년).
+
+    - pct: 직전 분배금 ÷ 분배락 전일 종가 × 100 (회차 분배율)
+    - annualized: pct × 최근 1년 지급횟수 — 최근 분배 속도를 1년 기준으로 환산한 값
+      (월배당 12, 주배당 52, 분기 4 …). 1년 분배율(TTM)과 나란히 보면 분배금의 최근 추세를 알 수 있다.
+    """
+    if div is None:
+        return None
+    d = div[div > 0]
+    if d.empty:
+        return None
+    last = d.index[-1]
+    prev = close[close.index < last].dropna()
+    if prev.empty:
+        return None
+    pct = float(d.iloc[-1]) / float(prev.iloc[-1]) * 100
+    n = int(count_ttm) if count_ttm else int(dist_count_ttm(div))
+    n = max(n, 1)
+    return {"date": last.strftime("%Y-%m-%d"), "amount": round(float(d.iloc[-1]), 4),
+            "pct": round(pct, 3), "n": n, "annualized": round(pct * n, 2)}
+
+
 def tr_from_price_and_div(close: pd.Series, div: pd.Series | None) -> pd.Series:
     """가격 + 분배금으로 TR 지수 재구성(분배락일 재투자)."""
     close = close.dropna()

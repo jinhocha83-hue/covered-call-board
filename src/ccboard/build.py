@@ -175,7 +175,7 @@ def main(argv=None) -> int:
 
     # 가격·분배·지표
     if a.skip_prices:  # 지표는 직전 값 유지
-        keep = ("perf", "vol_1y", "mdd_1y", "dist_yield_ttm", "dist_count_ttm", "price_chg_1y", "dist_contrib_1y", "dist_freq",
+        keep = ("perf", "vol_1y", "mdd_1y", "dist_yield_ttm", "dist_count_ttm", "dist_last", "price_chg_1y", "dist_contrib_1y", "dist_freq",
                 "payout_timing", "target_achievement", "atv20", "premium_discount", "excess_1y", "up_capture", "down_capture",
                 "erosion_alert", "erosion_reasons", "data_quality", "dist_source", "taxable_share_ttm", "next_dist",
                 "last_close", "listing_date_est", "price_asof")
@@ -402,6 +402,7 @@ def compute_fund(f: dict, close: pd.Series, div, vol, bench_tr: dict, quality: s
     f.update(M.risk_stats(tr))
     f["dist_yield_ttm"] = M.dist_yield_ttm(close, div)
     f["dist_count_ttm"] = M.dist_count_ttm(div) if div is not None else None
+    f["dist_last"] = M.dist_recent(close, div, f["dist_count_ttm"])
     f["price_chg_1y"] = M.nav_erosion(close)
     # 수익률 분해: TR ≈ 가격 + 분배 기여
     if f["perf"].get("1y") is not None and f["price_chg_1y"] is not None:
