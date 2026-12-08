@@ -32,7 +32,7 @@ const CC = (() => {
   }
   // 운용사 짧은 표기 — 목록 폭을 줄이기 위해 법인격·'자산운용' 접미사를 떼고 title에 원명을 남긴다
   const ISSUER_CUT = [/\s*투자자산운용$/, /\s*자산운용$/, /\s*Investment Management( LLC)?$/i, /\s*Asset Management( LLC)?$/i,
-    /\s*Global Investments$/i, /\s*Advisors (LLC|Inc\.?)$/i, /\s*Group LLC$/i, /\s*Capital Management$/i,
+    /\s*Global Investments$/i, /\s*Investments$/i, /\s*Advisors (LLC|Inc\.?)$/i, /\s*Group LLC$/i, /\s*Capital Management$/i,
     /\s*Management (LLC|Company|ETF)$/i, /\s*ETFs?$/i, /\s*Funds$/i, /\s*Advisors$/i, /\s*,?\s*(LLC|Inc\.?)$/, /\s*AG$/, /\s*AM$/];
   function issuerShort(f) {
     const s = String(f.issuer || "").trim();
