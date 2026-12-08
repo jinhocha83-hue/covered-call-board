@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>세후 현금흐름 시뮬레이터 — 커버드콜 보드</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">커버드콜 보드<small>KR · US Covered Call ETF</small></div>
+  <nav></nav>
+  <div class="updated" id="updated"></div>
+</div></header>
+<main class="wrap">
+  <div class="cmp-layout">
+    <aside class="card">
+      <div class="ctl"><span>투자 금액 (원)</span><input type="text" id="amt" value="100,000,000" inputmode="numeric"></div>
+      <div class="ctl"><span>계좌 유형</span><div class="seg" id="acct"></div></div>
+      <div class="ctl"><span>ETF와 비중 (최대 5, 합계 자동 정규화)</span>
+        <input type="search" id="q" list="fl" placeholder="ETF 추가 (이름·코드)"><datalist id="fl"></datalist>
+      </div>
+      <div id="rows"></div>
+      <div id="warn"></div>
+    </aside>
+    <section>
+      <section class="tiles" id="tiles"></section>
+      <div class="card" style="margin-top:12px">
+        <h2 style="margin:0 0 4px">월별 예상 세후 분배금 (최근 12개월 지급 패턴 반복 가정)</h2>
+        <div class="legend" id="lg"></div>
+        <div class="chart-box"><canvas id="c1"></canvas></div>
+      </div>
+      <h2>종목별 내역</h2>
+      <div class="tbl-wrap" style="max-height:none"><table id="tb"></table></div>
+      <p class="note" id="notes"></p>
+    </section>
+  </div>
+</main>
+<script src="assets/common.js"></script>
+<script>
+let FUNDS = [], TAX = {}, B = {}, items = [], acct = "GENERAL", ch, DIST = {};
+const won = v => v == null ? "–" : `${Math.round(v).toLocaleString("ko-KR")}원`;
+
+(async function init() {
+  await CC.header("sim");
+  [FUNDS, TAX, B] = await Promise.all([CC.j("data/universe.json").then(d => d.funds), CC.j("data/tax.json"), CC.j("data/benchmarks.json").catch(() => ({}))]);
+  const q = CC.qs();
+  items = (q.ids || "").split(",").filter(id => FUNDS.some(f => f.id === id)).slice(0, 5).map(id => ({ id, w: 1 }));
+  if (q.acct && TAX.accounts[q.acct]) acct = q.acct;
+  else if (items.length && items.every(i => i.id.startsWith("US:"))) acct = "US_DIRECT";
+  if (q.amt) document.getElementById("amt").value = Number(q.amt).toLocaleString("ko-KR");
+  document.getElementById("acct").innerHTML = Object.entries(TAX.accounts).map(([k, a]) => `<button data-v="${k}" class="${k === acct ? "on" : ""}">${a.label}</button>`).join("");
+  document.getElementById("acct").onclick = e => { if (!e.target.dataset.v) return; acct = e.target.dataset.v;
+    document.querySelectorAll("#acct button").forEach(b => b.classList.toggle("on", b.dataset.v === acct)); calc(); };
+  document.getElementById("fl").innerHTML = FUNDS.map(f => `<option value="${CC.esc(f.name)} · ${f.ticker}">`).join("");
+  document.getElementById("q").addEventListener("change", e => { const t = e.target.value.split(" · ").pop(); const f = FUNDS.find(x => x.ticker === t);
+    if (f && !items.some(i => i.id === f.id) && items.length < 5) items.push({ id: f.id, w: 1 }); e.target.value = ""; calc(); });
+  document.getElementById("amt").addEventListener("input", e => { const n = e.target.value.replace(/[^\d]/g, ""); e.target.value = n ? Number(n).toLocaleString("ko-KR") : ""; calc(); });
+  calc();
+})();
+
+function taxableShare(f) {
+  if (f.tax_code !== "KR_DOMESTIC") return 1;
+  if (f.taxable_share_ttm != null) return f.taxable_share_ttm / 100;   // 운용사 공시 과세표준액 실측
+  if (f.taxable_share_pct != null) return f.taxable_share_pct / 100;   // 메타 기록값
+  const dy = f.dist_yield_ttm; const est = TAX.types.KR_DOMESTIC.est_dividend_yield_pct;
+  return dy ? Math.min(1, est / dy) : 1;
+}
+
+async function calc() {
+  const amount = Number(document.getElementById("amt").value.replace(/[^\d]/g, "")) || 0;
+  const A = TAX.accounts[acct];
+  history.replaceState(null, "", `?ids=${encodeURIComponent(items.map(i => i.id).join(","))}&acct=${acct}&amt=${amount}`);
+  await Promise.all(items.map(async i => { DIST[i.id] ||= await CC.j(`data/dist/${i.id.replace(":", "_")}.json`).catch(() => ({ m: [], pct: [] })); }));
+  const eligible = items.filter(i => A.allow.includes(FUNDS.find(f => f.id === i.id).tax_code));
+  const wsum = eligible.reduce((a, i) => a + (+i.w || 0), 0) || 1;
+  document.getElementById("rows").innerHTML = items.map((i, k) => { const f = FUNDS.find(x => x.id === i.id), ok = A.allow.includes(f.tax_code);
+    return `<div class="sim-row" style="${ok ? "" : "opacity:.45"}"><div style="font-size:13px"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:${CC.series(k)}"></i>${CC.esc(f.name)}<div class="muted" style="font-size:11px">${f.kr_tax_type}${ok ? "" : " · 이 계좌에서 매수 불가"}</div></div>
+      <input type="number" min="0" step="1" value="${i.w}" data-w="${i.id}" title="비중"><a href="#" data-rm="${i.id}" title="제거">✕</a></div>`; }).join("") || '<p class="muted">ETF를 추가하세요.</p>';
+  document.querySelectorAll("[data-w]").forEach(el => el.onchange = () => { items.find(i => i.id === el.dataset.w).w = +el.value; calc(); });
+  document.querySelectorAll("[data-rm]").forEach(a => a.onclick = e => { e.preventDefault(); items = items.filter(i => i.id !== a.dataset.rm); calc(); });
+
+  // 최근 12개월 월별 분배율 → 달력 월(1~12)로 매핑
+  const res = eligible.map(i => {
+    const f = FUNDS.find(x => x.id === i.id), d = DIST[i.id], k = items.indexOf(i);
+    const inv = amount * (+i.w || 0) / wsum;
+    const last12 = d.m.map((m, j) => [m, d.pct[j]]).slice(-12);
+    const byMon = Array(12).fill(0); last12.forEach(([m, p]) => { byMon[+m.slice(5, 7) - 1] += inv * p / 100; });
+    const pre = byMon.reduce((a, b) => a + b, 0);
+    const rate = A.deferral ? 0 : TAX.types[f.tax_code].rate_on_taxable * taxableShare(f);
+    return { f, k, inv, byMon, pre, tax: pre * rate, post: pre * (1 - rate), rate, nMonths: last12.length };
+  });
+  const pre = res.reduce((a, r) => a + r.pre, 0), tax = res.reduce((a, r) => a + r.tax, 0), post = pre - tax;
+  const invested = res.reduce((a, r) => a + r.inv, 0);
+  document.getElementById("tiles").innerHTML = `
+    <div class="tile"><div class="k">연 세전 분배금</div><div class="v" style="font-size:22px">${won(pre)}</div><div class="s">분배율 ${CC.fmt(invested ? pre / invested * 100 : null, 2, "%")}</div></div>
+    <div class="tile"><div class="k">예상 세금${A.deferral ? " (과세이연)" : ""}</div><div class="v" style="font-size:22px">${won(tax)}</div><div class="s">실효세율 ${CC.fmt(pre ? tax / pre * 100 : null, 1, "%")}</div></div>
+    <div class="tile"><div class="k">연 세후 분배금</div><div class="v" style="font-size:22px">${won(post)}</div><div class="s">세후 분배율 ${CC.fmt(invested ? post / invested * 100 : null, 2, "%")}</div></div>
+    <div class="tile"><div class="k">월평균 세후</div><div class="v" style="font-size:22px">${won(post / 12)}</div><div class="s">최소 월 ${won(Math.min(...Array.from({ length: 12 }, (_, m) => res.reduce((a, r) => a + r.byMon[m] * (1 - r.rate), 0))))}</div></div>`;
+  ch?.destroy();
+  ch = new Chart(document.getElementById("c1"), { type: "bar", data: { labels: Array.from({ length: 12 }, (_, m) => `${m + 1}월`),
+    datasets: res.map(r => ({ label: r.f.name, data: r.byMon.map(v => v * (1 - r.rate)), backgroundColor: CC.series(r.k), borderColor: CC.css("--surface-1"), borderWidth: { top: 2 }, borderSkipped: false, borderRadius: 3, maxBarThickness: 44 })) },
+    options: { ...CC.chartBase(v => won(v)), scales: { x: { stacked: true, ticks: { color: CC.css("--text-secondary") }, grid: { display: false } },
+      y: { stacked: true, ticks: { color: CC.css("--text-secondary"), callback: v => `${(v / 10000).toLocaleString("ko-KR")}만` }, grid: { color: CC.css("--grid") } } } } });
+  CC.legend(document.getElementById("lg"), res.map(r => ({ name: r.f.name, color: CC.series(r.k) })));
+  document.getElementById("tb").innerHTML = `<thead><tr><th>ETF</th><th class="num">투자금</th><th class="num">분배율(12M)</th><th>주기 · 시점</th><th>세제</th><th class="num">과세분</th><th class="num">연 세전</th><th class="num">세금</th><th class="num">연 세후</th></tr></thead><tbody>` +
+    res.map(r => `<tr><td>${CC.esc(r.f.name)}${r.nMonths < 12 ? ` <span class="tag new" title="분배 이력 ${r.nMonths}개월">이력 ${r.nMonths}M</span>` : ""}</td><td class="num">${won(r.inv)}</td><td class="num">${CC.fmt(r.inv ? r.pre / r.inv * 100 : null, 2, "%")}</td>
+      <td>${r.f.dist_freq || "–"} · ${r.f.payout_timing || "–"}</td><td>${r.f.kr_tax_type}</td><td class="num">${A.deferral ? "이연" : CC.fmt(r.f.tax_code === "KR_DOMESTIC" ? taxableShare(r.f) * 100 : 100, 0, "%")}</td>
+      <td class="num">${won(r.pre)}</td><td class="num">${won(r.tax)}</td><td class="num">${won(r.post)}</td></tr>`).join("") + "</tbody>";
+  const w = [];
+  const excluded = items.filter(i => !eligible.includes(i));
+  if (excluded.length) w.push(`${A.label}에서 매수할 수 없는 ${excluded.length}종목은 계산에서 제외했습니다.`);
+  if (!A.deferral && acct === "GENERAL" && tax / 0.154 > TAX.comprehensive_tax_threshold_krw) w.push("과세 대상 금융소득이 연 2,000만원을 넘을 수 있어 금융소득종합과세 대상 여부 확인이 필요합니다.");
+  if (A.note) w.push(A.note);
+  document.getElementById("warn").innerHTML = w.map(x => `<div class="warn-box">${x}</div>`).join("");
+  document.getElementById("notes").innerHTML = [
+    "가정: 최근 12개월 월별 분배율(분배락 전일 종가 대비)이 투자금에 그대로 반복된다고 보고, 분배락월 기준으로 배치했습니다(실제 지급일은 수 영업일 뒤). 가격 변동·분배금 변경·환율은 반영하지 않습니다.",
+    `국내주식형 과세분 적용 순서: ① 운용사 공시 주당 과세표준액(최근 1년 실측) ② 메타 기록 과세비중 ③ '배당 재원 ≈ 연 ${TAX.types?.KR_DOMESTIC?.est_dividend_yield_pct}% ÷ 분배율' 추정. 옵션 프리미엄은 국내 장내파생상품 매매차익으로 비과세입니다.`,
+    "미국 상장: 15% 원천징수만 반영(양도차익 22%, 종합과세는 별도). 세법·개인 상황에 따라 달라지며 세무 자문을 대신하지 않습니다.",
+  ].join("<br>");
+}
+</script>
+</body>
+</html>

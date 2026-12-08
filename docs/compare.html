@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기초지수 vs 커버드콜 성과 비교 — 커버드콜 보드</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">커버드콜 보드<small>KR · US Covered Call ETF</small></div>
+  <nav></nav>
+  <div class="updated" id="updated"></div>
+</div></header>
+
+<main class="wrap">
+  <div class="cmp-layout">
+    <aside class="card">
+      <div class="ctl"><span>기초지수</span>
+        <div class="seg" id="bench"><button data-v="KOSPI200">코스피200</button><button data-v="KOSDAQ150">코스닥150</button><button data-v="SPX">S&amp;P500</button><button data-v="NDX">나스닥100</button></div>
+      </div>
+      <div class="ctl"><span>수익률 기준</span>
+        <div class="seg" id="basis"><button data-v="tr" class="on">총수익(TR)</button><button data-v="price">가격(PR)</button></div>
+      </div>
+      <div class="ctl"><span>통화</span>
+        <div class="seg" id="ccy"><button data-v="LOCAL" class="on">현지통화</button><button data-v="KRW">원화 환산</button><button data-v="USD">달러 환산</button></div>
+      </div>
+      <div class="ctl"><span>기간</span>
+        <div class="seg" id="period"><button data-v="1M">1M</button><button data-v="3M">3M</button><button data-v="6M">6M</button><button data-v="YTD">YTD</button><button data-v="1Y" class="on">1Y</button><button data-v="3Y">3Y</button><button data-v="MAX">전체</button></div>
+        <div style="display:flex;gap:6px;align-items:center"><input type="date" id="d0"><span class="muted">~</span><input type="date" id="d1"></div>
+      </div>
+      <div class="ctl"><span>비교할 ETF (최대 7)</span>
+        <input type="search" id="q" placeholder="검색">
+        <label class="chk"><input type="checkbox" id="linked" checked>선택 지수 연동 상품만</label>
+        <div class="seg" id="pmkt"><button data-v="ALL" class="on">전체</button><button data-v="KR">국내</button><button data-v="US">미국</button></div>
+      </div>
+      <div class="picker" id="picker"></div>
+    </aside>
+
+    <section>
+      <div class="card">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2 style="margin:0" id="title">누적 수익률</h2><span class="muted" id="sub"></span>
+          <span style="margin-left:auto;display:flex;gap:6px"><button class="btn ghost" id="share">링크 복사</button><button class="btn ghost" id="csvBtn">CSV</button></span></div>
+        <div class="legend" id="legend"></div>
+        <div class="chart-box"><canvas id="c1" aria-label="누적 수익률 차트"></canvas></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2 style="margin:0 0 6px">기초지수 대비 초과수익 (누적, %p)</h2>
+        <div class="chart-box sm"><canvas id="c2" aria-label="초과수익 차트"></canvas></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2 style="margin:0 0 2px">시장 국면별 평균 월수익률</h2>
+        <p class="note" style="margin:0 0 6px" id="regNote"></p>
+        <div class="chart-box sm"><canvas id="c3" aria-label="국면별 성과 차트"></canvas></div>
+      </div>
+      <h2>성과 지표 (선택 기간)</h2>
+      <div class="tbl-wrap" style="max-height:none"><table id="mt"></table></div>
+      <p class="note" id="notes"></p>
+    </section>
+  </div>
+</main>
+
+<script src="assets/common.js"></script>
+<script>
+const S = { bench: "KOSPI200", basis: "tr", ccy: "LOCAL", period: "1Y", pmkt: "ALL", ids: [], d0: "", d1: "" };
+let FUNDS = [], B = {}, SER = {}, ch1, ch2, ch3, LAST = null;
+
+(async function init() {
+  await CC.header("compare");
+  [FUNDS, B] = await Promise.all([CC.j("data/universe.json").then(d => d.funds), CC.j("data/benchmarks.json")]);
+  const q = CC.qs();
+  ["bench", "basis", "ccy", "period", "d0", "d1"].forEach(k => { if (q[k]) S[k] = q[k]; });
+  if (!CC.BENCH[S.bench]) S.bench = "KOSPI200";
+  if (q.ids) S.ids = q.ids.split(",").filter(id => FUNDS.some(f => f.id === id)).slice(0, 7);
+  if (!S.ids.length) S.ids = FUNDS.filter(f => f.benchmark === S.bench).sort((a, b) => CC.aumKrw(b) - CC.aumKrw(a)).slice(0, 3).map(f => f.id);
+  if (!q.ccy && S.ids.some(id => id.startsWith("KR:")) && ["SPX", "NDX"].includes(S.bench)) S.ccy = "KRW";
+  document.getElementById("d0").value = S.d0; document.getElementById("d1").value = S.d1;
+  document.querySelectorAll(".seg").forEach(seg => {
+    const sync = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[seg.id] && !(seg.id === "period" && (S.d0 || S.d1))));
+    if (S[seg.id] !== undefined) sync();
+    seg.addEventListener("click", e => {
+      if (!e.target.dataset.v) return;
+      S[seg.id] = e.target.dataset.v;
+      if (seg.id === "period") { S.d0 = S.d1 = ""; document.getElementById("d0").value = document.getElementById("d1").value = ""; }
+      sync();
+      if (seg.id === "bench" || seg.id === "pmkt") picker();
+      draw();
+    });
+  });
+  ["d0", "d1"].forEach(id => document.getElementById(id).addEventListener("change", e => {
+    S[id] = e.target.value; document.querySelectorAll("#period button").forEach(b => b.classList.toggle("on", !S.d0 && !S.d1 && b.dataset.v === S.period)); draw(); }));
+  ["q", "linked"].forEach(id => document.getElementById(id).addEventListener("input", picker));
+  document.getElementById("share").onclick = () => { navigator.clipboard?.writeText(location.href); document.getElementById("share").textContent = "복사됨"; setTimeout(() => document.getElementById("share").textContent = "링크 복사", 1500); };
+  document.getElementById("csvBtn").onclick = () => LAST && CC.csv(`compare_${S.bench}_${LAST.from}_${LAST.to}.csv`, LAST.rows);
+  picker(); draw();
+})();
+
+function picker() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const linked = document.getElementById("linked").checked;
+  const list = FUNDS.filter(f => S.ids.includes(f.id) || ((!linked || f.benchmark === S.bench) &&
+      (S.pmkt === "ALL" || f.market === S.pmkt) && (!q || `${f.name} ${f.ticker}`.toLowerCase().includes(q))))
+    .sort((a, b) => (S.ids.includes(b.id) - S.ids.includes(a.id)) || CC.aumKrw(b) - CC.aumKrw(a));
+  document.getElementById("picker").innerHTML = list.map(f => `<label><input type="checkbox" value="${f.id}" ${S.ids.includes(f.id) ? "checked" : ""}>
+    <div><div>${CC.esc(f.name)}</div><div class="sub">${f.market === "KR" ? "국내" : "미국"} · ${f.ticker} · ${f.type1}/${f.type2} · ${f.ratio_type} · ${f.tenor}</div></div></label>`).join("")
+    || '<p class="muted">조건에 맞는 상품이 없습니다. ‘선택 지수 연동 상품만’을 해제해 보세요.</p>';
+  document.querySelectorAll("#picker input").forEach(cb => cb.onchange = () => {
+    if (cb.checked) { if (S.ids.length >= 7) { cb.checked = false; return; } S.ids.push(cb.value); }
+    else S.ids = S.ids.filter(x => x !== cb.value);
+    draw();
+  });
+}
+
+const loadSeries = async id => (SER[id] ||= await CC.j(`data/series/${id.replace(":", "_")}.json`).catch(() => null));
+const shiftDay = d => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+
+function startDate(axis) {
+  if (S.d0) return S.d0;
+  const last = new Date(axis[axis.length - 1] + "T00:00:00Z");
+  const m = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36 }[S.period];
+  if (S.period === "YTD") return `${last.getUTCFullYear() - 1}-12-31`;
+  if (!m) return axis[0];
+  last.setUTCMonth(last.getUTCMonth() - m); return last.toISOString().slice(0, 10);
+}
+
+async function draw() {
+  const p = new URLSearchParams({ bench: S.bench, basis: S.basis, ccy: S.ccy, period: S.period, ids: S.ids.join(",") });
+  if (S.d0) p.set("d0", S.d0); if (S.d1) p.set("d1", S.d1);
+  history.replaceState(null, "", "?" + p.toString());
+  const bdef = B[S.bench];
+  const funds = S.ids.map(id => FUNDS.find(f => f.id === id)).filter(Boolean);
+  const sers = await Promise.all(funds.map(f => loadSeries(f.id)));
+  const fxS = B.fx?.USDKRW; const fxD = fxS ? fxS.d : [], fxV = fxS ? fxS.v : [];
+  const lag = bdef.currency === "USD" && funds.some(f => f.market === "KR");
+
+  // 통화 변환 + (필요 시) 하루 시차
+  const conv = (s, cur, shift) => {
+    const m = new Map(); let j = 0, fx = null;
+    if (!s) return m;
+    s.d.forEach((d, i) => {
+      let v = s.v[i];
+      if (S.ccy !== "LOCAL" && cur !== S.ccy) {
+        while (j < fxD.length && fxD[j] <= d) { fx = fxV[j]; j++; }
+        if (fx == null) return;
+        v = S.ccy === "KRW" ? v * fx : v / fx;
+      }
+      m.set(shift ? shiftDay(d) : d, v);
+    });
+    return m;
+  };
+  const bMain = bdef?.[S.basis] || bdef?.tr || bdef?.price;
+  const ccyLab = S.ccy === "LOCAL" ? "" : S.ccy === "KRW" ? " (원화)" : " (달러)";
+  const lines = [{ name: `${bdef.label} ${S.basis === "tr" ? "TR" : "PR"}${ccyLab}`, bench: true,
+    map: conv(bMain, bdef.currency, lag), pmap: conv(bdef.price, bdef.currency, lag) }];
+  funds.forEach((f, i) => { const s = sers[i]; if (!s) return;
+    lines.push({ name: f.name, f, idx: i, q: s.q, map: conv(S.basis === "tr" ? s.tr : s.px, f.currency, false), pmap: conv(s.px, f.currency, false) }); });
+
+  // 공통 축 (펀드 거래일 기준) → ffill
+  let axis = [...new Set(lines.flatMap(l => [...l.map.keys()]))].sort();
+  const fundDates = new Set(lines.filter(l => !l.bench).flatMap(l => [...l.map.keys()]));
+  if (fundDates.size) axis = axis.filter(d => fundDates.has(d));
+  if (S.d1) axis = axis.filter(d => d <= S.d1);
+  const ff = m => { let last = null; const keys = [...m.keys()].sort(); let k = 0;
+    return axis.map(d => { while (k < keys.length && keys[k] <= d) { last = m.get(keys[k]); k++; } return last; }); };
+  lines.forEach(l => { l.vals = ff(l.map); l.pvals = ff(l.pmap); });
+  let i0 = axis.findIndex((d, i) => lines.every(l => l.vals[i] != null));
+  const sd = startDate(axis), iS = axis.findIndex(d => d >= sd);
+  i0 = Math.max(i0, iS === -1 ? 0 : (S.period === "YTD" && !S.d0 ? Math.max(0, iS - 1) : iS));
+  const ax = axis.slice(i0);
+  lines.forEach(l => { const b0 = l.vals[i0], p0 = l.pvals[i0];
+    l.reb = l.vals.slice(i0).map(v => v == null ? null : v / b0 * 100);
+    l.prb = l.pvals.slice(i0).map(v => v == null || p0 == null ? null : v / p0 * 100); });
+
+  const bl = lines[0];
+  const txt = CC.css("--text-primary"), color = l => l.bench ? txt : CC.series(l.idx);
+  ch1?.destroy(); ch2?.destroy(); ch3?.destroy();
+  ch1 = new Chart(document.getElementById("c1"), { type: "line", data: { labels: ax, datasets: lines.map(l => ({ label: l.name, data: l.reb, borderColor: color(l),
+    borderWidth: 2, borderDash: l.bench ? [5, 4] : [], pointRadius: 0, pointHoverRadius: 4, spanGaps: true })) }, options: CC.chartBase(v => CC.fmt(v, 1)) });
+  ch2 = new Chart(document.getElementById("c2"), { type: "line", data: { labels: ax, datasets: lines.filter(l => !l.bench).map(l => ({ label: l.name,
+    data: l.reb.map((v, i) => v == null || bl.reb[i] == null ? null : v - bl.reb[i]), borderColor: color(l), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, spanGaps: true })) },
+    options: CC.chartBase(v => CC.fmt(v, 1, "%p")) });
+  CC.legend(document.getElementById("legend"), lines.map(l => ({ name: l.name, color: color(l), dash: l.bench })));
+  document.getElementById("title").textContent = `${bdef.label} vs 커버드콜 — 누적 수익률 (시작=100)`;
+  document.getElementById("sub").textContent = ax.length ? `${ax[0]} ~ ${ax[ax.length - 1]}` : "";
+
+  // 국면 분해: 기초지수 월간 수익률 > +3% 상승 / ±3% 횡보 / < -3% 하락
+  const monthly = arr => { const out = new Map(); ax.forEach((d, i) => { if (arr[i] != null) out.set(d.slice(0, 7), arr[i]); }); return out; };
+  const bm = monthly(bl.reb), mkeys = [...bm.keys()];
+  const regimeOf = {}; const cnt = { 상승: 0, 횡보: 0, 하락: 0 };
+  mkeys.forEach((m, i) => { if (!i) return; const r = (bm.get(m) / bm.get(mkeys[i - 1]) - 1) * 100;
+    regimeOf[m] = r > 3 ? "상승" : r < -3 ? "하락" : "횡보"; cnt[regimeOf[m]]++; });
+  const regAvg = l => { const m = monthly(l.reb), ks = [...m.keys()], acc = { 상승: [], 횡보: [], 하락: [] };
+    ks.forEach((k, i) => { if (i && regimeOf[k]) acc[regimeOf[k]].push((m.get(k) / m.get(ks[i - 1]) - 1) * 100); });
+    return ["상승", "횡보", "하락"].map(g => acc[g].length ? acc[g].reduce((a, b) => a + b, 0) / acc[g].length : null); };
+  ch3 = new Chart(document.getElementById("c3"), { type: "bar", data: { labels: ["상승장 (>+3%)", "횡보장 (±3%)", "하락장 (<−3%)"],
+    datasets: lines.map(l => ({ label: l.name, data: regAvg(l), backgroundColor: l.bench ? CC.css("--text-secondary") : CC.series(l.idx), borderRadius: 4, maxBarThickness: 26,
+      borderColor: CC.css("--surface-1"), borderWidth: 1 })) }, options: CC.chartBase(v => CC.pct(v, 2)) });
+  document.getElementById("regNote").textContent = `기초지수 월간 수익률로 월을 분류 — 상승 ${cnt.상승}개월 · 횡보 ${cnt.횡보}개월 · 하락 ${cnt.하락}개월. 회색 막대가 기초지수. 표본이 3개월 미만인 국면은 해석에 주의.`;
+
+  // 지표
+  const yrs = ax.length > 1 ? (new Date(ax[ax.length - 1]) - new Date(ax[0])) / 3.156e10 : 0;
+  const stats = arr => { const v = arr.filter(x => x != null); if (v.length < 3) return {};
+    const ret = v[v.length - 1] / v[0] * 100 - 100, r = v.slice(1).map((x, i) => x / v[i] - 1), mu = r.reduce((a, b) => a + b, 0) / r.length;
+    const vol = Math.sqrt(r.reduce((a, b) => a + (b - mu) ** 2, 0) / (r.length - 1)) * Math.sqrt(252) * 100;
+    let pk = -Infinity, mdd = 0; v.forEach(x => { pk = Math.max(pk, x); mdd = Math.min(mdd, x / pk - 1); });
+    return { ret, ann: yrs >= 0.95 ? (Math.pow(v[v.length - 1] / v[0], 1 / yrs) - 1) * 100 : null, vol, mdd: mdd * 100 }; };
+  const capt = l => { const wk = a => { const o = []; for (let i = 5; i < a.length; i += 5) o.push(a[i] != null && a[i - 5] != null ? a[i] / a[i - 5] - 1 : null); return o; };
+    const f = wk(l.reb), b = wk(bl.reb), up = [], dn = [];
+    b.forEach((x, i) => { if (x == null || f[i] == null) return; (x > 0 ? up : x < 0 ? dn : []).push([f[i], x]); });
+    const ratio = a => a.length < 4 ? null : a.reduce((s, p) => s + p[0], 0) / a.reduce((s, p) => s + p[1], 0) * 100;
+    return { up: ratio(up), dn: ratio(dn) }; };
+  const trOf = l => S.basis === "tr" ? stats(l.reb).ret : null;
+  const bs = stats(bl.reb);
+  const rows = lines.map(l => { const s = stats(l.reb), pr = stats(l.prb).ret, c = l.bench ? {} : capt(l), f = l.f || {};
+    const tr = S.basis === "tr" ? s.ret : null;
+    return { l, s, pr, tr, dist: tr != null && pr != null ? tr - pr : null, diff: l.bench ? null : s.ret - bs.ret, c, f }; });
+  const H = ["구분", "PR(가격)", "분배 기여", "TR", "연환산", "기초 대비", "변동성(연)", "MDD", "상승포착", "하락포착", "분배율 TTM", "매도비중 구조", "품질"];
+  document.getElementById("mt").innerHTML = `<thead><tr>${H.map((h, i) => `<th class="${i && i < 11 ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(r => `<tr><td><i style="display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle;background:${color(r.l)}"></i>${CC.esc(r.l.name)}</td>
+      <td class="num ${CC.cls(r.pr)}">${CC.pct(r.pr)}</td><td class="num">${CC.pct(r.dist)}</td><td class="num ${CC.cls(r.tr)}">${S.basis === "tr" ? CC.pct(r.tr) : "–"}</td>
+      <td class="num">${CC.pct(r.s.ann)}</td><td class="num ${CC.cls(r.diff)}">${r.diff == null ? "–" : CC.pct(r.diff).replace("%", "%p")}</td>
+      <td class="num">${CC.fmt(r.s.vol, 1, "%")}</td><td class="num neg">${CC.pct(r.s.mdd)}</td>
+      <td class="num">${CC.fmt(r.c.up, 0, "%")}</td><td class="num">${CC.fmt(r.c.dn, 0, "%")}</td>
+      <td class="num">${CC.fmt(r.f.dist_yield_ttm, 1, "%")}</td><td>${r.l.bench ? "–" : `${r.f.ratio_type}${r.f.call_ratio_pct != null ? " · " + CC.ratioText(r.f) : ""}`}</td>
+      <td>${r.l.bench ? CC.esc(bMain?.note || bMain?.src || "") : (r.l.q === "tr" ? "TR" : '<span class="neg">가격(분배 미반영)</span>')}</td></tr>`).join("") + "</tbody>";
+  LAST = { from: ax[0], to: ax[ax.length - 1], rows: [H, ...rows.map(r => [r.l.name, r.pr, r.dist, r.tr, r.s.ann, r.diff, r.s.vol, r.s.mdd, r.c.up, r.c.dn, r.f.dist_yield_ttm,
+    r.l.bench ? "" : r.f.ratio_type, r.l.bench ? (bMain?.note || "") : r.l.q].map(v => typeof v === "number" ? v.toFixed(2) : v ?? ""))] };
+
+  const n = [];
+  if (S.basis === "price") n.push("가격(PR) 기준은 분배금을 제외하므로 커버드콜 성과가 과소평가됩니다. 분배 기여는 TR 기준에서만 계산됩니다.");
+  else n.push("‘분배 기여’ = TR − PR. 커버드콜은 가격이 빠지고 분배로 메우는 구조라 두 값을 함께 봐야 원금 잠식을 알 수 있습니다.");
+  if (lag) n.push("국내 상장 해외형 ETF와 미국 지수 비교 시, 국내 D일 가격은 미국 D-1일 종가를 반영하므로 기초지수를 하루 늦춰 정렬했습니다.");
+  if (S.ccy !== "LOCAL") n.push(`${S.ccy === "KRW" ? "원화" : "달러"} 환산: USDKRW 종가 적용. 환헤지(H) 상품은 현지통화 기준 비교가 적절합니다.`);
+  if (bMain?.note) n.push(`기초지수 데이터: ${bMain.note}.`);
+  n.push("상승/하락 포착률은 선택 기간 주간 수익률 기준(하락포착이 낮고 상승포착이 높을수록 유리).");
+  document.getElementById("notes").innerHTML = n.join("<br>");
+}
+</script>
+</body>
+</html>

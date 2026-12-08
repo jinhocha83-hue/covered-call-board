@@ -1,0 +1,77 @@
+# 커버드콜 유니버스 탐지·자동분류 규칙
+# - 이름 기반 1차 분류. 최종값은 data/strategy_meta.yaml(투자설명서 확인값)이 항상 우선한다.
+# - 키워드는 대소문자 무시, 부분일치.
+
+universe:
+  kr_include: ["커버드콜", "프리미엄", "인컴"]          # 1차 후보
+  kr_require_any: ["커버드콜", "콜옵션", "프리미엄"]     # '인컴'만 있는 상품은 후보로 두되 review 로 보냄
+  kr_exclude: ["버퍼", "레버리지", "인버스", "채권혼합"]
+  us_include:
+    - "covered call"
+    - "option income"
+    - "buywrite"
+    - "buy-write"
+    - "premium income"
+    - "enhanced income"
+    - "option strategy"
+    - "0dte"
+    - "high income"
+    - "yield premium"
+    - "target 15"
+    - "target 20"
+    - "income strategy"
+    - "options income"
+    - "max income"
+    - "yieldboost"
+    - "income boost"
+  us_exclude:
+    - "buffer"
+    - "floor"
+    - "barrier"
+    - "defined outcome"
+    - "bond"
+    - "treasury"
+    - "municipal"
+    - "put write"
+    - "putwrite"
+    - "tail risk"
+    - "hedged equity"
+    - "t-bill"
+
+# 기초지수 매핑 (비교 화면 기본 벤치마크)
+benchmark_rules:
+  KOSPI200: ["코스피200", "200타겟", "200위클리", "200커버드콜", "kospi 200", "kospi200", " 200"]
+  KOSDAQ150: ["코스닥150", "코스닥", "kosdaq"]
+  NDX: ["나스닥100", "나스닥", "nasdaq-100", "nasdaq 100", "innovation-100", "qqq", "nasdaq"]
+  SPX: ["s&p500", "s&p 500", "미국500", "s&p", "spx", "spy", "500"]
+
+# 1차 유형: 지수형 / 종목형 / 기타
+single_stock_us_issuers_hint: ["yieldmax", "kurv", "defiance", "roundhill", "granite", "rex", "direxion", "tuttle", "graniteshares", "neos", "amplify"]
+type_rules:
+  기타:
+    - ["국채", "채권", "treasury", "bond", "tlt"]
+    - ["비트코인", "bitcoin", "ether", "이더리움", "crypto", "골드", "금현물", "gold", "silver", "원유", "crude oil"]
+  종목형_바스켓: ["top10", "top2", "빅테크7", "magnificent", "mag 7", "mag7", "fang", "반도체top"]
+  종목형_단일: ["삼성전자", "sk하이닉스", "테슬라", "엔비디아", "tsla", "nvda", "aapl", "amzn", "msft", "googl", "meta", "coin", "mstr", "pltr", "amd", "nflx", "smci", "hood", "arkk"]
+
+type2_rules:
+  배당: ["배당", "dividend", "dow jones", "다우존스", "schd"]
+  섹터·테마: ["반도체", "semiconductor", " ai", "ai ", "ai테크", "테크", "tech", "헬스", "health", "에너지", "energy", "금융", "financial", "리츠", "reit", "산업", "로봇", "방산", "조선", "바이오"]
+  대표지수: ["코스피200", "200", "코스닥150", "코스닥", "나스닥100", "nasdaq", "s&p", "500", "russell", "러셀", "dow", "다우"]
+  채권: ["국채", "채권", "treasury", "bond"]
+  대체자산: ["비트코인", "bitcoin", "ether", "gold", "골드", "금현물", "silver", "crude oil", "원유"]
+
+ratio_rules:                    # 옵션 매도비중 구조
+  타겟(가변): ["타겟", "target"]
+  고정부분: ["고정", "50%", "30%", "partial", "half"]
+  액티브(재량): ["액티브", "active", "enhanced", "premium income"]
+  풀(100%): []                  # 기본값 아님. 확인 전까지 '미확인'
+
+tenor_rules:                    # 옵션 만기
+  데일리(0DTE): ["데일리", "daily", "0dte"]
+  위클리: ["위클리", "weekly"]
+  먼슬리: ["먼슬리", "monthly"]
+
+structure_rules:                # 복제/구조
+  합성: ["(합성)", "synthetic"]
+  ELN: ["eln"]

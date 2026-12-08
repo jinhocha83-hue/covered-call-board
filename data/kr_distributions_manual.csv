@@ -1,0 +1,4 @@
+code,record_date,pay_date,amount,taxable,source
+# 수동 보정용(최우선 적용). 이 종목 코드의 SEIBro/yfinance 분배 이력을 통째로 대체하므로 해당 종목의 전체 이력을 넣을 것.
+# taxable = 주당 과세표준액(운용사 공시). 모르면 비워 둠.
+# 예) 498400,2026-11-14,2026-11-18,118,6,KODEX 분배 공시 URL

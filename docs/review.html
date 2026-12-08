@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>신규·공시 점검 — 커버드콜 보드</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">커버드콜 보드<small>KR · US Covered Call ETF</small></div>
+  <nav></nav>
+  <div class="updated" id="updated"></div>
+</div></header>
+<main class="wrap">
+  <h2>변경 이력 (편입 · 이탈 · 명칭 · 전략 메타)</h2>
+  <div class="filters" style="margin-top:0"><div class="seg" id="evt"><button data-v="" class="on">전체</button><button data-v="편입">편입</button><button data-v="이탈">이탈</button><button data-v="명칭변경">명칭변경</button><button data-v="메타변경">메타변경</button></div></div>
+  <div class="tbl-wrap" style="max-height:45vh"><table id="cl"></table></div>
+  <h2>신규 상장 · 전략 메타 점검 대기</h2>
+  <p class="note">신규 상장 종목과 매도비중·타겟 프리미엄이 투자설명서로 확인되지 않은 종목입니다. PROMPT_MAINTENANCE.md로 정기 점검 시 이 목록을 처리합니다.</p>
+  <div class="tbl-wrap" style="max-height:50vh"><table id="rq"></table></div>
+  <h2>투자설명서·신고서 모니터링 (SEC · DART)</h2>
+  <p class="note" id="fstat"></p>
+  <div class="tbl-wrap" style="max-height:50vh"><table id="fl"></table></div>
+  <h2>목록에서 사라진 종목 (상장폐지·명칭변경 의심)</h2>
+  <div class="tbl-wrap" style="max-height:30vh"><table id="dl"></table></div>
+  <h2 id="health">데이터 커버리지 진단</h2>
+  <div class="tiles" id="diag"></div>
+  <div class="tbl-wrap" style="max-height:none;margin-top:10px"><table id="diagB"></table></div>
+  <h2>소스별 수집 로그</h2>
+  <div class="card"><pre id="st" style="margin:0;white-space:pre-wrap;font-size:12px"></pre></div>
+</main>
+<script src="assets/common.js"></script>
+<script>
+(async () => {
+  const meta = await CC.header("review");
+  const rq = await CC.j("data/review_queue.json").catch(() => ({ items: [], delisted: [] }));
+  const fl = await CC.j("data/filings.json").catch(() => ({ items: [] }));
+  const cl = (await CC.j("data/changelog.json").catch(() => ({ events: [] }))).events.slice().reverse();
+  const drawCl = t => document.getElementById("cl").innerHTML = "<thead><tr><th>일자</th><th>구분</th><th>종목</th><th>내용</th></tr></thead><tbody>" +
+    cl.filter(e => !t || e.type === t).map(e => `<tr><td>${e.d}</td><td><span class="tag ${e.type === "편입" ? "new" : e.type === "이탈" ? "alert" : ""}">${e.type}</span></td><td>${CC.esc(e.name)} <span class="muted">${e.id}</span></td><td>${CC.esc(e.detail)}</td></tr>`).join("") + "</tbody>";
+  drawCl("");
+  document.getElementById("evt").onclick = e => { if (e.target.dataset.v === undefined) return; document.querySelectorAll("#evt button").forEach(b => b.classList.toggle("on", b === e.target)); drawCl(e.target.dataset.v); };
+  document.getElementById("rq").innerHTML = "<thead><tr><th>시장</th><th>종목</th><th>사유</th><th>최초 탐지</th></tr></thead><tbody>" +
+    rq.items.map(r => `<tr><td><span class="tag ${r.market.toLowerCase()}">${r.market === "KR" ? "국내" : "미국"}</span></td><td>${r.name} <span class="muted">${r.id.split(":")[1]}</span></td><td>${r.reason === "신규 상장" ? '<span class="tag new">신규 상장</span>' : r.reason}</td><td>${r.first_seen}</td></tr>`).join("") + "</tbody>";
+  document.getElementById("fstat").textContent = fl.scanned ? `마지막 스캔 ${fl.scanned} · ${JSON.stringify(fl.status)}` : "아직 스캔 전입니다 (주 1회 GitHub Actions 실행).";
+  document.getElementById("fl").innerHTML = "<thead><tr><th>시장</th><th>제출일</th><th>구분</th><th>서식</th><th>제출인/펀드</th><th>원문</th></tr></thead><tbody>" +
+    (fl.items || []).map(x => `<tr><td>${x.market}</td><td>${x.date || ""}</td><td>${x.kind || ""}</td><td>${x.form || ""}</td><td>${x.entity || ""}</td><td>${x.url ? `<a href="${x.url}" target="_blank" rel="noopener">열기</a>` : ""}</td></tr>`).join("") + "</tbody>";
+  document.getElementById("dl").innerHTML = "<thead><tr><th>ID</th><th>종목명</th><th>최초 탐지</th><th>마지막 탐지</th></tr></thead><tbody>" +
+    (rq.delisted || []).map(x => `<tr><td>${x.id}</td><td>${x.name || ""}</td><td>${x.first_seen || ""}</td><td>${x.last_seen || ""}</td></tr>`).join("") + "</tbody>";
+  document.getElementById("st").textContent = JSON.stringify(meta.status || {}, null, 2);
+  const dg = await CC.j("data/diagnostics.json").catch(() => null);
+  if (dg) {
+    const tot = (dg.funds?.KR || 0) + (dg.funds?.US || 0) || 1, q = dg.quality || {}, ds = dg.dist_source || {}, ms = dg.meta_status || {};
+    const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v" style="font-size:22px">${v}</div><div class="s">${s}</div></div>`;
+    document.getElementById("diag").innerHTML =
+      tile("TR 계산 가능", `${q.tr || 0}/${tot}`, `가격만 ${q.price_only || 0} · 미수집 ${(q.no_data || 0) + (q.error || 0)}`) +
+      tile("분배 출처", `SEIBro ${ds.SEIBro || 0}`, `yfinance ${ds.yfinance || 0} · 수동 ${ds["수동 CSV"] || 0} · 없음 ${ds.None || 0}`) +
+      tile("국내 과세분 실측", dg.kr_taxable_known || 0, "운용사 과세표준액 확보 종목") +
+      tile("전략 메타", `확인 ${ms.verified || 0}`, `공시·기사 ${ms.reported || 0} · 추정 ${ms.auto || 0}`);
+    document.getElementById("diagB").innerHTML = "<thead><tr><th>기초지수</th><th>가격 소스</th><th>TR 소스</th></tr></thead><tbody>" +
+      Object.entries(dg.benchmarks || {}).map(([k, v]) => `<tr><td>${CC.BENCH[k] || k}</td><td>${v.price || '<span class="neg">실패</span>'}</td><td>${v.tr || '<span class="neg">실패</span>'}</td></tr>`).join("") +
+      `<tr><td>변동성 지수</td><td colspan="2">${(dg.volatility || []).join(", ") || '<span class="neg">없음</span>'}</td></tr>` +
+      `<tr><td>가격 지연 종목(5일+)</td><td colspan="2">${(dg.stale_price || []).join(", ") || "없음"}</td></tr></tbody>`;
+  }
+})();
+</script>
+</body>
+</html>

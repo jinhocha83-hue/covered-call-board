@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETF 구조 비교 — 커버드콜 보드</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">커버드콜 보드<small>KR · US Covered Call ETF</small></div>
+  <nav></nav>
+  <div class="updated" id="updated"></div>
+</div></header>
+<main class="wrap">
+  <div class="filters">
+    <input type="search" id="q" list="fl" placeholder="ETF 추가 (이름·코드) — 최대 5" style="min-width:360px">
+    <datalist id="fl"></datalist>
+    <span class="muted" id="hint"></span>
+    <button class="btn ghost" id="csvBtn" style="margin-left:auto">CSV</button>
+  </div>
+  <div class="tbl-wrap" style="max-height:none"><table class="matrix" id="mx"></table></div>
+
+  <h2>월별 분배율 (최근 12개월)</h2>
+  <div class="card">
+    <div class="legend" id="lg1"></div>
+    <div class="chart-box sm"><canvas id="c1"></canvas></div>
+    <p class="note">월 합산 분배금 ÷ 분배락 전일 종가(%). 주배당 ETF는 월 합산. 분배율은 옵션 프리미엄과 같지 않습니다.</p>
+  </div>
+  <h2>변동성 지수 (같은 기간, 별도 패널)</h2>
+  <div class="card">
+    <div class="filters" style="margin:0 0 6px" id="volSel"></div>
+    <div class="chart-box sm"><canvas id="c2"></canvas></div>
+    <p class="note">변동성이 높을수록 같은 매도비중에서 받는 프리미엄이 커집니다. 두 지표를 이중축에 겹치면 축 배율에 따라 상관관계가 왜곡되므로 같은 월 축의 패널로 나눠 비교합니다(월말 값).</p>
+  </div>
+</main>
+<script src="assets/common.js"></script>
+<script>
+let FUNDS = [], B = {}, ids = [], DIST = {}, c1, c2, volOn = new Set();
+const ROWS = [
+  ["상장시장 · 운용사", f => `${f.market === "KR" ? "국내" : "미국"} · ${f.issuer || "–"}`],
+  ["유형 / 세부", f => `${f.type1} / ${f.type2}`],
+  ["기초자산 지역 · 환헤지", f => `${f.underlying_region} · ${f.currency_hedge}`],
+  ["비교지수", f => CC.BENCH[f.benchmark] || "–"],
+  ["옵션 상품 종류", f => f.option_instrument],
+  ["옵션 기초자산", f => (f.option_underlying ? CC.esc(f.option_underlying) : "–") + (f.mismatch ? ' <span class="tag alert">미스매칭</span>' : "")],
+  ["행사가", f => f.strike],
+  ["옵션 만기(매도 주기)", f => f.tenor],
+  ["매도비중 구조", f => f.ratio_type],
+  ["매도비중(설명서)", f => CC.ratioText(f)],
+  ["실제 매도비중(운용보고서)", f => f.actual_ratio_pct != null ? `${f.actual_ratio_pct}% (${f.actual_asof || ""})` : "–"],
+  ["타겟 프리미엄", f => f.target_premium_pct != null ? `연 ${f.target_premium_pct}%` : "–"],
+  ["최근 1년 분배율 · 달성률", f => `${CC.fmt(f.dist_yield_ttm, 1, "%")}${f.target_achievement != null ? ` · ${f.target_achievement}%` : ""}`],
+  ["분배주기 · 지급시점", f => `${f.dist_freq || "–"} · ${f.payout_timing || "–"}`],
+  ["다음 분배(확정)", f => CC.nextDist(f)],
+  ["분배 데이터 출처", f => CC.distSrc(f)],
+  ["1Y TR = 가격 + 분배", f => `${CC.pct(f.perf?.["1y"])} = ${CC.pct(f.price_chg_1y)} + ${CC.pct(f.dist_contrib_1y)}`],
+  ["원금침식 진단", f => f.erosion_alert ? `<span class="neg">⚠ ${f.erosion_reasons.map(CC.esc).join("<br>")}</span>` : '<span class="pos">해당 없음</span>'],
+  ["ROC(자본반환) 비중", f => f.roc_ratio_latest != null ? `${f.roc_ratio_latest}%` : (f.market === "US" ? "미확인(19a-1)" : "해당 없음")],
+  ["총보수 · 실부담비용", f => `${f.expense_ratio != null ? CC.fmt(f.expense_ratio * 100, 2, "%") : "–"} · ${f.total_cost_kr != null ? f.total_cost_kr + "%" : "–"}`],
+  ["순자산 · 거래대금(20일)", f => `${CC.aumText(f)} · ${CC.atvText(f)}`],
+  ["괴리율", f => f.premium_discount != null ? CC.pct(f.premium_discount, 2) : "–"],
+  ["세제 · 과세분", f => f.kr_tax_type + (f.taxable_share_ttm != null ? ` · 1년 과세분 ${CC.fmt(f.taxable_share_ttm, 1, "%")}` : f.taxable_share_pct != null ? ` · 과세분 ${f.taxable_share_pct}%(메타)` : "")],
+  ["메모", f => CC.esc(f.notes || "–")],
+  ["검증 상태 · 출처", f => `${CC.statusBadge(f)}<br><span class="muted" style="font-size:12px">${CC.esc(f.meta_source)}</span>`],
+];
+
+(async function init() {
+  await CC.header("structure");
+  [FUNDS, B] = await Promise.all([CC.j("data/universe.json").then(d => d.funds), CC.j("data/benchmarks.json")]);
+  const q = CC.qs();
+  ids = (q.ids || "").split(",").filter(id => FUNDS.some(f => f.id === id)).slice(0, 5);
+  if (!ids.length) ids = FUNDS.slice().sort((a, b) => CC.aumKrw(b) - CC.aumKrw(a)).slice(0, 3).map(f => f.id);
+  document.getElementById("fl").innerHTML = FUNDS.map(f => `<option value="${CC.esc(f.name)} · ${f.ticker}">`).join("");
+  document.getElementById("q").addEventListener("change", e => {
+    const t = e.target.value.split(" · ").pop(); const f = FUNDS.find(x => x.ticker === t);
+    if (f && !ids.includes(f.id)) { if (ids.length >= 5) { document.getElementById("hint").textContent = "최대 5개"; return; } ids.push(f.id); }
+    e.target.value = ""; draw();
+  });
+  document.getElementById("csvBtn").onclick = () => {
+    const fs = ids.map(id => FUNDS.find(f => f.id === id)), plain = s => String(s).replace(/<br>/g, " / ").replace(/<[^>]+>/g, "");
+    CC.csv("covered_call_structure.csv", [["항목", ...fs.map(f => f.name)], ...ROWS.map(([l, fn]) => [l, ...fs.map(f => plain(fn(f)))])]);
+  };
+  const vol = B.volatility || {};
+  const mk = new Set(ids.map(id => FUNDS.find(f => f.id === id)).map(f => f.benchmark));
+  if (mk.has("KOSPI200") || mk.has("KOSDAQ150")) volOn.add("VKOSPI");
+  if (mk.has("SPX")) volOn.add("VIX"); if (mk.has("NDX")) volOn.add("VXN");
+  if (!volOn.size) volOn.add("VIX");
+  document.getElementById("volSel").innerHTML = Object.entries(vol).map(([k, v]) => `<label class="chk"><input type="checkbox" value="${k}" ${volOn.has(k) ? "checked" : ""}>${v.label}</label>`).join("") || '<span class="muted">변동성 데이터 없음</span>';
+  document.querySelectorAll("#volSel input").forEach(cb => cb.onchange = () => { cb.checked ? volOn.add(cb.value) : volOn.delete(cb.value); draw(); });
+  draw();
+})();
+
+async function draw() {
+  history.replaceState(null, "", `?ids=${encodeURIComponent(ids.join(","))}`);
+  const fs = ids.map(id => FUNDS.find(f => f.id === id));
+  document.getElementById("mx").innerHTML = `<thead><tr><th>항목</th>${fs.map((f, i) => `<th><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${CC.series(i)};margin-right:6px"></i>${CC.esc(f.name)} <span class="muted">${f.ticker}</span> <a href="#" data-rm="${f.id}" title="제거">✕</a></th>`).join("")}</tr></thead><tbody>` +
+    ROWS.map(([l, fn]) => `<tr><th>${l}</th>${fs.map(f => `<td>${fn(f)}</td>`).join("")}</tr>`).join("") + "</tbody>";
+  document.querySelectorAll("[data-rm]").forEach(a => a.onclick = e => { e.preventDefault(); ids = ids.filter(x => x !== a.dataset.rm); draw(); });
+
+  await Promise.all(ids.map(async id => { DIST[id] ||= await CC.j(`data/dist/${id.replace(":", "_")}.json`).catch(() => ({ m: [], pct: [] })); }));
+  const months = [...new Set(ids.flatMap(id => DIST[id].m))].sort().slice(-12);
+  c1?.destroy(); c2?.destroy();
+  c1 = new Chart(document.getElementById("c1"), { type: "bar", data: { labels: months, datasets: fs.map((f, i) => {
+    const m = new Map(DIST[f.id].m.map((x, k) => [x, DIST[f.id].pct[k]]));
+    return { label: f.name, data: months.map(x => m.get(x) ?? null), backgroundColor: CC.series(i), borderRadius: 4, maxBarThickness: 18, borderColor: CC.css("--surface-1"), borderWidth: 1 };
+  }) }, options: CC.chartBase(v => CC.fmt(v, 2, "%")) });
+  CC.legend(document.getElementById("lg1"), fs.map((f, i) => ({ name: f.name, color: CC.series(i) })));
+  const vol = B.volatility || {}, keys = [...volOn].filter(k => vol[k]);
+  const monthEnd = s => { const m = new Map(); s.d.forEach((d, i) => m.set(d.slice(0, 7), s.v[i])); return m; };
+  c2 = new Chart(document.getElementById("c2"), { type: "line", data: { labels: months, datasets: keys.map((k, i) => {
+    const m = monthEnd(vol[k]);
+    return { label: vol[k].label, data: months.map(x => m.get(x) ?? null), borderColor: [CC.css("--text-primary"), CC.css("--text-secondary"), CC.css("--series-7")][i], borderWidth: 2, pointRadius: 3, borderDash: i ? [4, 3] : [] };
+  }) }, options: { ...CC.chartBase(v => CC.fmt(v, 1)), plugins: { legend: { display: true, labels: { color: CC.css("--text-secondary"), boxHeight: 2 } } } } });
+}
+</script>
+</body>
+</html>

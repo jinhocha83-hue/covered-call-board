@@ -1,0 +1,7 @@
+# 수동 포함/제외 (키워드로 안 잡히거나 잘못 잡힌 종목)
+include:
+  kr: []          # 예: ["123456"]
+  us: [JEPI, JEPQ, SPYI, QQQI, DIVO, GPIX, GPIQ, BALI, IDVO, KQQQ, FEPI]   # 이름에 커버드콜 키워드가 없는 대표 상품
+exclude:
+  kr: []
+  us: []

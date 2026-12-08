@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>커버드콜 보드 — 국내·미국 상장 커버드콜 ETF</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">커버드콜 보드<small>KR · US Covered Call ETF</small></div>
+  <nav></nav>
+  <div class="updated" id="updated"></div>
+</div></header>
+
+<main class="wrap">
+  <section class="tiles" id="tiles"></section>
+
+  <h2>세그먼트 요약</h2>
+  <div class="grid2">
+    <div class="tbl-wrap" style="max-height:none"><table class="summary" id="sumType"></table></div>
+    <div class="tbl-wrap" style="max-height:none"><table class="summary" id="sumRatio"></table></div>
+  </div>
+
+  <div class="filters">
+    <div class="seg" id="mkt"><button data-v="ALL" class="on">전체</button><button data-v="KR">국내 상장</button><button data-v="US">미국 상장</button></div>
+    <div class="seg" id="t1"><button data-v="ALL" class="on">전체</button><button data-v="지수형">지수형</button><button data-v="종목형">종목형</button><button data-v="기타">기타</button></div>
+    <select id="t2"><option value="">세부유형 전체</option></select>
+    <select id="region"><option value="">기초자산 지역 전체</option></select>
+    <select id="hedge"><option value="">환헤지 전체</option></select>
+    <select id="tax"><option value="">세제 전체</option></select>
+    <input type="search" id="q" placeholder="종목명·티커·운용사 검색">
+  </div>
+  <div class="filters row2">
+    <select id="ratio"><option value="">매도비중 구조 전체</option></select>
+    <select id="inst"><option value="">옵션 상품 전체</option></select>
+    <select id="tenor"><option value="">옵션 만기 전체</option></select>
+    <select id="struct"><option value="">복제구조 전체</option></select>
+    <select id="freq"><option value="">분배주기 전체</option></select>
+    <select id="bench"><option value="">비교지수 전체</option></select>
+    <label class="chk">거래대금(20일) ≥ <input type="number" id="minAtv" min="0" step="1" placeholder="0">억원</label>
+    <label class="chk"><input type="checkbox" id="noAlert">원금침식 경고 제외</label>
+    <label class="chk"><input type="checkbox" id="newOnly">신규(30일)</label>
+    <label class="chk"><input type="checkbox" id="verOnly">투자설명서 확인분만</label>
+  </div>
+  <div class="filters row2">
+    <span class="muted" style="font-size:12px">보기</span>
+    <div class="seg" id="view"><button data-v="core" class="on">핵심</button><button data-v="struct">옵션 구조</button><button data-v="dist">분배</button><button data-v="perf">성과</button><button data-v="trade">거래·비용·세제</button></div>
+    <span style="margin-left:auto" class="muted" id="cnt"></span>
+    <button class="btn ghost" id="csvBtn">CSV</button>
+    <button class="btn ghost" id="goStruct" disabled>구조 비교</button>
+    <button class="btn ghost" id="goSim" disabled>시뮬레이터</button>
+    <button class="btn" id="goCmp" disabled>기초지수 비교</button>
+  </div>
+
+  <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  <p class="note">수익률은 분배금 재투자(TR) 기준. ‘분배 기여’ = 1Y TR − 1Y 가격변화. 메타 배지: <b>확인</b>(투자설명서) · <b>공시·기사</b>(운용사 페이지·보도) · <b>추정</b>(이름 기반) — 마우스를 올리면 출처. ‘지급시점’은 분배락일 기준. ⚠ 원금침식 경고는 고분배 대비 가격 하락·TR 손실 조건(툴팁에 사유). 품질 ‘가격’은 분배금 미수집으로 TR이 아님.
+  분배 출처: 국내는 SEIBro(예탁결제원 분배금지급현황) 우선, 미국은 yfinance. 과세분(1Y)은 운용사 공시 과세표준액 기준이며 *표시는 메타 기록값.</p>
+</main>
+
+<div class="drawer-bg" id="dbg"></div>
+<aside class="drawer" id="drawer"></aside>
+
+<script src="assets/common.js"></script>
+<script>
+const pc = v => `<span class="${CC.cls(v)}">${CC.pct(v)}</span>`;
+// [key, label, render, cls, views]
+const ALL = ["core", "struct", "dist", "perf", "trade"];
+const COLS = [
+  ["sel", "", null, "", ALL],
+  ["market", "시장", f => `<span class="tag ${f.market.toLowerCase()}">${f.market === "KR" ? "국내" : "미국"}</span>`, "", ALL],
+  ["ticker", "코드", f => f.ticker, "", ALL],
+  ["name", "종목명", f => `${f.is_new ? '<span class="tag new">NEW</span> ' : ""}${f.erosion_alert ? `<span class="tag alert" title="${CC.esc(f.erosion_reasons.join(" / "))}">⚠</span> ` : ""}<a href="#" data-open="${f.id}">${CC.esc(f.name)}</a>`, "name", ALL],
+  ["issuer", "운용사", f => f.issuer || "–", "", ["core", "trade"]],
+  ["type1", "유형", f => f.type1, "", ["core", "struct"]],
+  ["type2", "세부", f => f.type2, "", ["core", "struct"]],
+  ["underlying_region", "기초지역", f => f.underlying_region, "", ["struct"]],
+  ["currency_hedge", "환헤지", f => f.currency_hedge, "", ["struct", "trade"]],
+  ["option_instrument", "옵션 상품", f => f.option_instrument, "", ["struct"]],
+  ["ratio_type", "매도비중 구조", f => f.ratio_type, "", ["core", "struct"]],
+  ["call_ratio_pct", "매도비중", f => CC.ratioText(f), "num", ["core", "struct"]],
+  ["target_premium_pct", "타겟", f => f.target_premium_pct == null ? "–" : `연 ${f.target_premium_pct}%`, "num", ["core", "struct", "dist"]],
+  ["tenor", "만기", f => f.tenor, "", ["core", "struct"]],
+  ["strike", "행사가", f => f.strike, "", ["struct"]],
+  ["structure", "구조", f => f.structure + (f.mismatch ? " · 미스매칭" : ""), "", ["struct"]],
+  ["benchmark", "비교지수", f => CC.BENCH[f.benchmark] || "–", "", ["core", "perf"]],
+  ["aum", "순자산", f => CC.aumText(f), "num", ["core", "trade"]],
+  ["dist_yield_ttm", "분배율 TTM", f => CC.fmt(f.dist_yield_ttm, 1, "%"), "num", ["core", "dist"]],
+  ["target_achievement", "타겟 달성", f => CC.fmt(f.target_achievement, 0, "%"), "num", ["dist"]],
+  ["dist_freq", "분배주기", f => f.dist_freq || "–", "", ["dist"]],
+  ["payout_timing", "지급시점", f => f.payout_timing || "–", "", ["dist"]],
+  ["dist_count_ttm", "1Y 횟수", f => f.dist_count_ttm ?? "–", "num", ["dist"]],
+  ["next_dist", "다음 분배(확정)", f => CC.nextDist(f), "", ["dist"]],
+  ["dist_source", "분배 출처", f => CC.distSrc(f), "", ["dist"]],
+  ["r1m", "1M", f => pc(f.perf?.["1m"]), "num", ["perf"]],
+  ["r3m", "3M", f => pc(f.perf?.["3m"]), "num", ["perf"]],
+  ["rytd", "YTD", f => pc(f.perf?.ytd), "num", ["perf"]],
+  ["r1y", "1Y TR", f => pc(f.perf?.["1y"]), "num", ["core", "perf", "dist"]],
+  ["price_chg_1y", "1Y 가격", f => pc(f.price_chg_1y), "num", ["perf", "dist"]],
+  ["dist_contrib_1y", "분배 기여", f => pc(f.dist_contrib_1y), "num", ["perf", "dist"]],
+  ["excess_1y", "1Y 기초 대비", f => pc(f.excess_1y), "num", ["core", "perf"]],
+  ["vol_1y", "변동성", f => CC.fmt(f.vol_1y, 1, "%"), "num", ["perf"]],
+  ["mdd_1y", "MDD", f => pc(f.mdd_1y), "num", ["perf"]],
+  ["down_capture", "하락포착", f => CC.fmt(f.down_capture, 0, "%"), "num", ["perf"]],
+  ["up_capture", "상승포착", f => CC.fmt(f.up_capture, 0, "%"), "num", ["perf"]],
+  ["expense_ratio", "총보수", f => f.expense_ratio == null ? "–" : CC.fmt(f.expense_ratio * 100, 2, "%"), "num", ["trade"]],
+  ["atv20", "거래대금 20일", f => CC.atvText(f), "num", ["trade"]],
+  ["premium_discount", "괴리율", f => f.premium_discount == null ? "–" : CC.pct(f.premium_discount, 2), "num", ["trade"]],
+  ["kr_tax_type", "세제", f => f.kr_tax_type, "", ["trade"]],
+  ["taxable_share_ttm", "과세분(1Y)", f => f.taxable_share_ttm != null ? CC.fmt(f.taxable_share_ttm, 1, "%") : (f.taxable_share_pct != null ? `${f.taxable_share_pct}%*` : "–"), "num", ["trade", "dist"]],
+  ["status", "메타", f => CC.statusBadge(f), "", ALL],
+  ["data_quality", "품질", f => f.data_quality === "tr" ? "TR" : f.data_quality === "price_only" ? '<span class="neg">가격</span>' : (f.data_quality || "–"), "", ["core", "perf"]],
+];
+const SORTV = {
+  aum: f => CC.aumKrw(f), r1m: f => f.perf?.["1m"], r3m: f => f.perf?.["3m"], rytd: f => f.perf?.ytd, r1y: f => f.perf?.["1y"],
+  call_ratio_pct: f => typeof f.call_ratio_pct === "number" ? f.call_ratio_pct : null, atv20: f => CC.atvKrw100m(f),
+  next_dist: f => f.next_dist ? (f.next_dist.pay || f.next_dist.record) : null, taxable_share_ttm: f => f.taxable_share_ttm ?? f.taxable_share_pct,
+};
+const SELS = [["t2", "type2"], ["region", "underlying_region"], ["hedge", "currency_hedge"], ["tax", "kr_tax_type"], ["ratio", "ratio_type"],
+  ["inst", "option_instrument"], ["tenor", "tenor"], ["struct", "structure"], ["freq", "dist_freq"]];
+let FUNDS = [], st = { mkt: "ALL", t1: "ALL", view: "core", sort: "aum", dir: -1 }, sel = new Set(), dchart;
+
+(async function init() {
+  const meta = await CC.header("board");
+  FUNDS = (await CC.j("data/universe.json")).funds;
+  tiles(meta);
+  SELS.forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    [...new Set(FUNDS.map(f => f[key]).filter(Boolean))].sort().forEach(v => el.insertAdjacentHTML("beforeend", `<option>${v}</option>`));
+  });
+  const b = document.querySelector("#bench");
+  Object.entries(CC.BENCH).forEach(([k, v]) => b.insertAdjacentHTML("beforeend", `<option value="${k}">${v}</option>`));
+  document.querySelectorAll(".seg").forEach(seg => seg.addEventListener("click", e => {
+    if (!e.target.dataset.v) return;
+    seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === e.target));
+    st[seg.id] = e.target.dataset.v; render();
+  }));
+  [...SELS.map(s => s[0]), "bench", "q", "newOnly", "verOnly", "noAlert", "minAtv"].forEach(id => document.getElementById(id).addEventListener("input", render));
+  const go = (page, max) => { const ids = [...sel].slice(0, max); const f0 = FUNDS.find(f => f.id === ids[0]);
+    location.href = `${page}?ids=${encodeURIComponent(ids.join(","))}&bench=${f0?.benchmark || "KOSPI200"}`; };
+  document.querySelector("#goCmp").onclick = () => go("compare.html", 7);
+  document.querySelector("#goStruct").onclick = () => go("structure.html", 5);
+  document.querySelector("#goSim").onclick = () => go("simulator.html", 5);
+  document.querySelector("#csvBtn").onclick = exportCsv;
+  document.querySelector("#dbg").onclick = closeDrawer;
+  document.addEventListener("keydown", e => e.key === "Escape" && closeDrawer());
+  render();
+})();
+
+function tiles(meta) {
+  const c = meta.counts || {};
+  const aumKR = FUNDS.filter(f => f.market === "KR").reduce((a, f) => a + (f.aum_krw_100m || 0), 0);
+  const aumUS = FUNDS.filter(f => f.market === "US").reduce((a, f) => a + (f.aum_usd || 0), 0);
+  const wk = FUNDS.filter(f => f.dist_freq === "주배당").length, mo = FUNDS.filter(f => f.dist_freq === "월배당").length;
+  const al = FUNDS.filter(f => f.erosion_alert).length;
+  document.querySelector("#tiles").innerHTML = `
+    <div class="tile"><div class="k">국내 상장 커버드콜</div><div class="v">${c.KR ?? "–"}<span style="font-size:14px"> 종목</span></div><div class="s">순자산 ${CC.fmt(aumKR / 10000, 1)}조원</div></div>
+    <div class="tile"><div class="k">미국 상장 커버드콜</div><div class="v">${c.US ?? "–"}<span style="font-size:14px"> 종목</span></div><div class="s">순자산 $${CC.fmt(aumUS / 1e9, 1)}B · 주배당 ${wk} / 월배당 ${mo}</div></div>
+    <div class="tile"><div class="k">신규 상장 (30일)</div><div class="v">${c.new ?? 0}</div><div class="s"><a href="#" onclick="document.querySelector('#newOnly').click();return false">목록 보기</a> · <a href="review.html">변경 이력 →</a></div></div>
+    <div class="tile"><div class="k">원금침식 경고 / 메타 점검 대기</div><div class="v">${al} <span style="font-size:14px;color:var(--text-muted)">/ ${c.review ?? 0}</span></div><div class="s"><a href="#" onclick="document.querySelector('#noAlert').checked=false;st.sort='price_chg_1y';st.dir=1;render();return false">경고 종목 정렬</a></div></div>`;
+}
+
+function filtered() {
+  const v = id => document.getElementById(id).value;
+  const q = v("q").trim().toLowerCase(), minAtv = parseFloat(v("minAtv")) || 0;
+  return FUNDS.filter(f =>
+    (st.mkt === "ALL" || f.market === st.mkt) && (st.t1 === "ALL" || f.type1 === st.t1) &&
+    SELS.every(([id, key]) => !v(id) || f[key] === v(id)) &&
+    (!v("bench") || f.benchmark === v("bench")) &&
+    (!minAtv || (CC.atvKrw100m(f) ?? 0) >= minAtv) &&
+    (!document.getElementById("noAlert").checked || !f.erosion_alert) &&
+    (!document.getElementById("newOnly").checked || f.is_new) &&
+    (!document.getElementById("verOnly").checked || f.verified) &&
+    (!q || `${f.name} ${f.ticker} ${f.issuer || ""}`.toLowerCase().includes(q)));
+}
+
+function sortRows(rows) {
+  const get = SORTV[st.sort] || (f => f[st.sort]);
+  return rows.sort((a, b) => {
+    const x = get(a), y = get(b);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * st.dir;
+  });
+}
+
+function render() {
+  const rows = sortRows(filtered());
+  const cols = COLS.filter(c => c[4].includes(st.view));
+  const thead = document.querySelector("#tbl thead");
+  thead.innerHTML = "<tr>" + cols.map(([k, l, , c]) => k === "sel" ? "<th></th>" :
+    `<th data-k="${k}" class="${c === "num" ? "num" : ""}">${l}<span class="arr">${st.sort === k ? (st.dir > 0 ? "▲" : "▼") : ""}</span></th>`).join("") + "</tr>";
+  thead.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { st.dir = st.sort === th.dataset.k ? -st.dir : -1; st.sort = th.dataset.k; render(); });
+  document.querySelector("#tbl tbody").innerHTML = rows.map(f => "<tr>" + cols.map(([k, , fn, c]) => k === "sel"
+    ? `<td><input type="checkbox" data-id="${f.id}" ${sel.has(f.id) ? "checked" : ""}></td>`
+    : `<td class="${c || ""}" ${k === "name" ? `title="${CC.esc(f.name)}"` : ""}>${fn(f)}</td>`).join("") + "</tr>").join("");
+  document.querySelectorAll("#tbl tbody input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    if (cb.checked) { if (sel.size >= 7) { cb.checked = false; document.querySelector("#cnt").textContent = "최대 7종목까지 선택"; return; } sel.add(cb.dataset.id); }
+    else sel.delete(cb.dataset.id);
+    updBtn();
+  });
+  document.querySelectorAll("[data-open]").forEach(a => a.onclick = e => { e.preventDefault(); openDrawer(a.dataset.open); });
+  document.querySelector("#cnt").textContent = `${rows.length}개 표시`;
+  summary(rows); updBtn();
+}
+function updBtn() {
+  const n = sel.size;
+  document.querySelector("#goCmp").disabled = !n; document.querySelector("#goCmp").textContent = n ? `기초지수 비교 (${n})` : "기초지수 비교";
+  document.querySelector("#goStruct").disabled = !n; document.querySelector("#goStruct").textContent = n > 5 ? "구조 비교 (앞 5개)" : "구조 비교";
+  document.querySelector("#goSim").disabled = !n; document.querySelector("#goSim").textContent = n > 5 ? "시뮬레이터 (앞 5개)" : "시뮬레이터";
+}
+
+function exportCsv() {
+  const rows = sortRows(filtered());
+  const cols = COLS.filter(c => c[0] !== "sel");
+  const plain = h => String(h).replace(/<[^>]+>/g, "").replace("⚠ ", "").trim();
+  CC.csv(`covered_call_board_${new Date().toISOString().slice(0, 10)}.csv`,
+    [cols.map(c => c[1]), ...rows.map(f => cols.map(c => plain(c[2](f))))]);
+}
+
+function summary(rows) {
+  const agg = key => {
+    const m = {};
+    rows.forEach(f => {
+      const k = key(f); const x = m[k] ||= { kr: 0, us: 0, aum: 0, dy: [], r1y: [] };
+      x[f.market.toLowerCase()]++; x.aum += CC.aumKrw(f);
+      if (f.dist_yield_ttm != null) x.dy.push(f.dist_yield_ttm); if (f.perf?.["1y"] != null) x.r1y.push(f.perf["1y"]);
+    });
+    return Object.entries(m).sort((a, b) => b[1].aum - a[1].aum);
+  };
+  const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const tbl = (id, title, data) => {
+    document.getElementById(id).innerHTML = `<thead><tr><th>${title}</th><th class="num">국내</th><th class="num">미국</th><th class="num">순자산(원화환산)</th><th class="num">분배율 중앙값</th><th class="num">1Y TR 중앙값</th></tr></thead><tbody>` +
+      data.map(([k, x]) => `<tr><td>${k}</td><td class="num">${x.kr}</td><td class="num">${x.us}</td><td class="num">${CC.fmt(x.aum / 1e12, 2)}조</td><td class="num">${CC.fmt(med(x.dy), 1, "%")}</td><td class="num">${pc(med(x.r1y))}</td></tr>`).join("") + "</tbody>";
+  };
+  tbl("sumType", "유형 · 세부", agg(f => `${f.type1} · ${f.type2}`));
+  tbl("sumRatio", "매도비중 구조 · 만기", agg(f => `${f.ratio_type} · ${f.tenor}`));
+}
+
+// ---------- 상세 드로어
+async function openDrawer(id) {
+  const f = FUNDS.find(x => x.id === id); if (!f) return;
+  const dist = await CC.j(`data/dist/${id.replace(":", "_")}.json`).catch(() => null);
+  const tr = f.perf?.["1y"], px = f.price_chg_1y, dc = f.dist_contrib_1y;
+  const scale = Math.max(Math.abs(px || 0) + Math.abs(dc || 0), 1);
+  const bar = (v, color, lab) => v == null ? "" : `<div style="flex:${Math.abs(v) / scale};background:${color}" title="${lab} ${CC.pct(v)}">${Math.abs(v) / scale > .18 ? `${lab} ${CC.pct(v)}` : ""}</div>`;
+  const kv = [
+    ["시장 · 운용사", `${f.market === "KR" ? "국내 상장" : "미국 상장"} · ${f.issuer || "–"}`],
+    ["유형", `${f.type1} / ${f.type2} · ${f.underlying_region} · ${f.currency_hedge}`],
+    ["옵션 상품", `${f.option_instrument}${f.option_underlying ? ` (${CC.esc(f.option_underlying)})` : ""}${f.mismatch ? " · 미스매칭" : ""}`],
+    ["매도비중", `${f.ratio_type} · ${CC.ratioText(f)}${f.actual_ratio_pct != null ? ` (실제 ${f.actual_ratio_pct}%, ${f.actual_asof || ""})` : ""}`],
+    ["타겟 / 실제 분배율", `${f.target_premium_pct != null ? "연 " + f.target_premium_pct + "%" : "–"} / ${CC.fmt(f.dist_yield_ttm, 1, "%")}${f.target_achievement != null ? ` (달성 ${f.target_achievement}%)` : ""}`],
+    ["만기 · 행사가 · 구조", `${f.tenor} · ${f.strike} · ${f.structure}`],
+    ["분배", `${f.dist_freq || "–"} · ${f.payout_timing || "–"} (최근 1년 ${f.dist_count_ttm ?? "–"}회) ${CC.distSrc(f)}`],
+    ["다음 분배(확정)", CC.nextDist(f)],
+    ["세제", f.kr_tax_type + (f.taxable_share_ttm != null ? ` · 최근 1년 과세분 ${CC.fmt(f.taxable_share_ttm, 1, "%")}(운용사 과표)` : f.taxable_share_pct != null ? ` · 과세분 ${f.taxable_share_pct}%(메타)` : "")],
+    ["가격 기준일", f.price_asof || "–"],
+    ["비교지수", CC.BENCH[f.benchmark] || "–"],
+    ["메모", CC.esc(f.notes || "–")],
+    ["메타 출처", `${CC.statusBadge(f)} ${CC.esc(f.meta_source)}`],
+  ];
+  document.getElementById("drawer").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px"><div><h3>${CC.esc(f.name)}</h3><span class="muted">${f.ticker}</span></div><button class="btn ghost" onclick="closeDrawer()">닫기</button></div>
+    ${f.erosion_alert ? `<div class="warn-box">⚠ 원금침식 경고: ${f.erosion_reasons.map(CC.esc).join(" / ")}</div>` : ""}
+    <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    <h2 style="margin-top:14px">1년 수익률 분해 — TR ${CC.pct(tr)}</h2>
+    <div class="decomp">${bar(px, px < 0 ? CC.css("--neg") : CC.css("--series-1"), "가격")}${bar(dc, CC.css("--series-3"), "분배")}</div>
+    <div class="legend"><span><i style="background:${CC.css("--series-1")}"></i>가격 변화 ${CC.pct(px)}</span><span><i style="background:${CC.css("--series-3")}"></i>분배 기여 ${CC.pct(dc)}</span></div>
+    <h2>월별 분배율 (최근 ${dist?.m?.length || 0}개월)</h2>
+    <div class="chart-box sm"><canvas id="dc"></canvas></div>
+    <p class="note">월 합산 분배금 ÷ 분배락 전일 종가. 분배율은 옵션 프리미엄과 같지 않습니다(배당 포함, 타겟형은 분배를 평탄화).</p>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <a class="btn" href="compare.html?bench=${f.benchmark || "KOSPI200"}&ids=${encodeURIComponent(f.id)}">기초지수 비교</a>
+      <a class="btn ghost" href="structure.html?ids=${encodeURIComponent(f.id)}">구조 비교</a>
+      <a class="btn ghost" href="simulator.html?ids=${encodeURIComponent(f.id)}">시뮬레이터</a>
+    </div>`;
+  document.getElementById("drawer").classList.add("open"); document.getElementById("dbg").classList.add("open");
+  dchart?.destroy();
+  if (dist?.m?.length) dchart = new Chart(document.getElementById("dc"), { type: "bar",
+    data: { labels: dist.m, datasets: [{ label: "월 분배율", data: dist.pct, backgroundColor: CC.series(0), borderRadius: 4, maxBarThickness: 22 }] },
+    options: CC.chartBase(v => CC.fmt(v, 2, "%")) });
+}
+function closeDrawer() { document.getElementById("drawer").classList.remove("open"); document.getElementById("dbg").classList.remove("open"); }
+</script>
+</body>
+</html>

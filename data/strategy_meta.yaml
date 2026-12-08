@@ -1,0 +1,148 @@
+# 전략 메타데이터 (투자설명서·운용사 자료 확인값) — 자동분류보다 우선 적용
+#
+# 키: KR은 종목명 부분일치(match_name), US는 티커(ticker)
+# status: verified = 투자설명서/집합투자규약/지수방법론으로 확인 (verified: true)
+#         reported = 운용사 상품페이지·보도자료·기사·리서치 기반 (verified: false, source 필수)
+#         (메타가 없으면 자동으로 auto = 이름 기반 추정)
+# 추가 필드: option_instrument(지수옵션|ETF옵션|개별종목옵션|ELN|합성|FLEX|콜스프레드), taxable_share_pct(분배금 중 과세분 %),
+#           actual_ratio_pct/actual_asof(운용보고서상 실제 매도비중), roc_ratio_latest(미국 19a-1 ROC %), total_cost_kr(실부담비용률 %), history[]
+# 필드
+#   type1: 지수형 | 종목형 | 기타
+#   type2: 대표지수 | 섹터·테마 | 배당 | 단일종목 | 바스켓 | 채권 | 대체자산
+#   ratio_type: 풀(100%) | 고정부분 | 타겟(가변) | 액티브(재량) | 미확인
+#   call_ratio_pct: 옵션 매도비중(%) — 고정이면 숫자, 가변이면 "가변(범위)" 문자열
+#   target_premium_pct: 연 목표 프리미엄/분배율(%)
+#   tenor: 데일리(0DTE) | 위클리 | 먼슬리 | 혼합
+#   strike: ATM | OTM | 가변
+#   structure: 실물 | 합성(스왑) | ELN | 합성포지션(콜매수+풋매도)
+#   option_underlying: 옵션 기초자산 (주식 바스켓과 다르면 mismatch: true)
+#   benchmark: KOSPI200 | KOSDAQ150 | SPX | NDX | null
+#   source / source_date / checked_at
+
+kr:
+  - match_name: "KODEX 200타겟위클리커버드콜"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 타겟(가변)
+    target_premium_pct: 15
+    tenor: 위클리
+    option_instrument: 지수옵션
+    option_underlying: "코스피200 위클리 콜옵션"
+    benchmark: KOSPI200
+    notes: "옵션 프리미엄 연 15% + 코스피200 배당 약 2% → 연 약 17% 분배 추구, 매월 15일 기준 분배"
+    verified: false
+    source: "뉴데일리 2025-03-31, 아시아경제 2026-10-01 (운용사 설명) — 투자설명서 확인 필요. 삼성운용 '분배금 과세 비중 안내'(2025-04-22) 참고해 taxable_share_pct 기록"
+  - match_name: "SOL 200타겟위클리커버드콜"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 타겟(가변)
+    target_premium_pct: 15
+    tenor: 위클리
+    benchmark: KOSPI200
+    verified: false
+    source: "머니투데이 2026-03-16 (연 15% 옵션 프리미엄 추구) — 투자설명서 확인 필요"
+  - match_name: "TIGER 200타겟위클리커버드콜"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 타겟(가변)
+    call_ratio_pct: "가변(평균 약 20%)"
+    tenor: 위클리
+    option_instrument: 지수옵션
+    notes: "매주 월·목 위클리 옵션 매도"
+    benchmark: KOSPI200
+    verified: false
+    source: "미래에셋 TIGER ETF 인사이트(운용사) — 목표 프리미엄 수치 투자설명서 확인 필요"
+  - match_name: "KODEX 반도체타겟위클리커버드콜"
+    type1: 지수형
+    type2: 섹터·테마
+    ratio_type: 고정부분
+    call_ratio_pct: 30
+    target_premium_pct: 9
+    tenor: 위클리
+    structure: 실물
+    benchmark: KOSPI200
+    verified: false
+    source: "기초지수 'KRX 반도체 타겟 9% 분배 위클리 커버드콜 지수', 현물의 30% 명목 콜매도 (2026-05-11 리서치 자료) — 투자설명서 확인 필요"
+  - match_name: "TIGER 200커버드콜액티브"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 액티브(재량)
+    call_ratio_pct: "가변(운용역 재량)"
+    strike: OTM
+    option_instrument: 지수옵션
+    benchmark: KOSPI200
+    notes: "비교지수 'KOSPI200 커버드콜 5% OTM', 매월 15일 기준 분배"
+    verified: false
+    source: "키움 ETF Issue Brief 2026-11-10, 아시아경제 2026-11-10"
+  - match_name: "KODEX 200커버드콜액티브"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 액티브(재량)
+    call_ratio_pct: "가변(운용역 재량)"
+    tenor: 혼합
+    option_instrument: 지수옵션
+    benchmark: KOSPI200
+    notes: "데일리·위클리·먼슬리 옵션 선택 활용, 월말 기준 분배"
+    verified: false
+    source: "FunETF(2026-07), 아시아경제 2026-10-01"
+  - match_name: "PLUS 200커버드콜액티브"
+    type1: 지수형
+    type2: 대표지수
+    ratio_type: 액티브(재량)
+    call_ratio_pct: "가변(운용역 재량)"
+    strike: OTM
+    option_instrument: 지수옵션
+    benchmark: KOSPI200
+    taxable_share_pct: 0
+    notes: "배당회피 전략(배당락 전 매도 후 재매수) → 분배 재원이 비과세 위주. 과세비중 0은 전략상 추정"
+    verified: false
+    source: "비즈워치 2026-06-23"
+  - match_name: "TIGER 반도체TOP10커버드콜액티브"
+    type1: 종목형
+    type2: 바스켓
+    ratio_type: 액티브(재량)
+    option_underlying: "개별 종목 콜옵션(삼성전자·SK하이닉스 등)"
+    benchmark: KOSPI200
+    verified: false
+    source: "키움 ETF Issue Brief 2026-04-21 (국내 개별주식옵션 활용 첫 커버드콜)"
+  - match_name: "ACE 미국반도체데일리타겟커버드콜"
+    type1: 지수형
+    type2: 섹터·테마
+    ratio_type: 타겟(가변)
+    tenor: 데일리(0DTE)
+    structure: 합성(스왑)
+    option_instrument: ETF옵션
+    option_underlying: "QQQ"
+    mismatch: true
+    benchmark: NDX
+    verified: false
+    source: "머니투데이 2024-10-20 (옵션 기초자산 QQQ, 기초지수는 미국 반도체 — 미스매칭)"
+  - match_name: "ACE 미국빅테크7+데일리타겟커버드콜"
+    type1: 종목형
+    type2: 바스켓
+    ratio_type: 타겟(가변)
+    tenor: 데일리(0DTE)
+    structure: 합성(스왑)
+    option_instrument: ETF옵션
+    option_underlying: "QQQ"
+    mismatch: true
+    benchmark: NDX
+    verified: false
+    source: "머니투데이 2024-10-20 (옵션 기초자산 QQQ — 미스매칭)"
+
+us:
+  # 아래는 널리 알려진 구조 기반 시드(verified: false). 정기 점검 시 SEC 투자설명서(485BPOS/497)로 확인.
+  - {ticker: QYLD, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 풀(100%), call_ratio_pct: 100, tenor: 먼슬리, strike: ATM, structure: 실물, benchmark: NDX, verified: false, source: "seed"}
+  - {ticker: QYLG, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 고정부분, call_ratio_pct: 50, tenor: 먼슬리, strike: ATM, structure: 실물, benchmark: NDX, verified: false, source: "seed"}
+  - {ticker: XYLD, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 풀(100%), call_ratio_pct: 100, tenor: 먼슬리, strike: ATM, structure: 실물, benchmark: SPX, verified: false, source: "seed"}
+  - {ticker: XYLG, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 고정부분, call_ratio_pct: 50, tenor: 먼슬리, strike: ATM, structure: 실물, benchmark: SPX, verified: false, source: "seed"}
+  - {ticker: JEPI, type1: 지수형, type2: 대표지수, ratio_type: 액티브(재량), structure: ELN, strike: OTM, benchmark: SPX, verified: false, source: "seed (ELN 구조 — etf.com)"}
+  - {ticker: JEPQ, type1: 지수형, type2: 대표지수, ratio_type: 액티브(재량), structure: ELN, strike: OTM, benchmark: NDX, verified: false, source: "seed (ELN 구조 — etf.com)"}
+  - {ticker: QDTE, type1: 지수형, type2: 대표지수, tenor: 데일리(0DTE), strike: OTM, structure: 합성포지션(콜매수+풋매도), benchmark: NDX, verified: false, source: "seed (Roundhill 0DTE)"}
+  - {ticker: XDTE, type1: 지수형, type2: 대표지수, tenor: 데일리(0DTE), strike: OTM, structure: 합성포지션(콜매수+풋매도), benchmark: SPX, verified: false, source: "seed (Roundhill 0DTE)"}
+  - {ticker: SPYI, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 액티브(재량), strike: OTM, benchmark: SPX, verified: false, source: "seed (NEOS, 지수옵션)"}
+  - {ticker: QQQI, option_instrument: 지수옵션, type1: 지수형, type2: 대표지수, ratio_type: 액티브(재량), strike: OTM, benchmark: NDX, verified: false, source: "seed (NEOS, 지수옵션)"}
+  - {ticker: TSLY, type1: 종목형, type2: 단일종목, structure: 합성포지션(콜매수+풋매도), benchmark: null, option_underlying: TSLA, verified: false, source: "seed (YieldMax)"}
+  - {ticker: NVDY, type1: 종목형, type2: 단일종목, structure: 합성포지션(콜매수+풋매도), benchmark: null, option_underlying: NVDA, verified: false, source: "seed (YieldMax)"}
+  - {ticker: MSTY, type1: 종목형, type2: 단일종목, structure: 합성포지션(콜매수+풋매도), benchmark: null, option_underlying: MSTR, verified: false, source: "seed (YieldMax, etfcentral)"}
+  - {ticker: MAGY, type1: 종목형, type2: 바스켓, benchmark: NDX, verified: false, source: "seed (Roundhill Magnificent Seven)"}
