@@ -2,13 +2,20 @@
 # price: 가격지수 / tr: 총수익(분배·배당 재투자) 기준
 # 커버드콜 ETF는 분배금이 커서 반드시 TR 기준으로 비교해야 왜곡이 없다(기본값 = tr).
 # 각 항목은 위에서부터 시도하고 첫 성공 소스를 사용한다.
+#   - 1순위가 실패하고 2순위에서 성공하면 'fallback'(정상)으로 기록하며 장애로 세지 않는다.
+#   - 모든 소스가 실패한 항목만 'FAIL'로 집계한다.
+#   - optional: true 인 항목(변동성 패널 등)은 미수집이어도 'WARN'으로만 남기고 보드 헬스를 낮추지 않는다.
+#   - krx_openapi 소스는 KRX_API_KEY 환경변수가 있을 때만 시도한다(없으면 skip, 실패 아님).
+#
+# 2026-12 정리: yfinance 에서 이력이 더 이상 내려오지 않는 심볼(^KS200, ^XNDX)과
+# 네이버에 없는 심볼(KQ150)은 1순위에서 제거했다. 각 소스는 실호출로 확인했다.
 
 KOSPI200:
   label: "코스피200"
   currency: KRW
   price:
-    - {source: yfinance, symbol: "^KS200"}
     - {source: naver_index, symbol: "KPI200"}
+    - {source: yfinance_adj, symbol: "069500.KS", note: "KODEX 200 수정주가(지수 대용)"}
   tr:
     - {source: krx_openapi, endpoint: "idx/drvprod_dd_trd", symbol: "코스피 200 TR", names: ["코스피 200 TR", "코스피200 TR", "KOSPI 200 TR"], note: "KRX 코스피200 TR 지수"}
     - {source: yfinance_adj, symbol: "069500.KS", note: "KODEX 200 수정주가(TR 대용)"}
@@ -18,8 +25,8 @@ KOSDAQ150:
   label: "코스닥150"
   currency: KRW
   price:
-    - {source: naver_index, symbol: "KQ150"}
     - {source: yfinance_adj, symbol: "229200.KS", note: "KODEX 코스닥150 가격(지수 대용)"}
+    - {source: yfinance_adj, symbol: "232080.KS", note: "TIGER 코스닥150 가격(지수 대용)"}
   tr:
     - {source: yfinance_adj, symbol: "229200.KS", note: "KODEX 코스닥150 수정주가(TR 대용)"}
     - {source: yfinance_adj, symbol: "232080.KS", note: "TIGER 코스닥150 수정주가(TR 대용)"}
@@ -39,16 +46,15 @@ NDX:
   price:
     - {source: yfinance, symbol: "^NDX"}
   tr:
-    - {source: yfinance, symbol: "^XNDX"}
     - {source: yfinance_adj, symbol: "QQQ", note: "QQQ 수정주가(TR 대용)"}
 
 fx:
   USDKRW: {source: yfinance, symbol: "KRW=X"}
 
 # 변동성 지수 (구조 비교 화면의 별도 패널 — 이중축 사용 안 함)
+# VKOSPI는 무료 원천(네이버·야후)이 이력을 주지 않고 KRX OpenAPI만 제공한다 → optional.
 volatility:
   VIX:    {label: "VIX (S&P500)", tries: [{source: yfinance, symbol: "^VIX"}]}
   VXN:    {label: "VXN (나스닥100)", tries: [{source: yfinance, symbol: "^VXN"}]}
-  VKOSPI: {label: "VKOSPI (코스피200)", tries: [
-    {source: krx_openapi, endpoint: "idx/drvprod_dd_trd", symbol: "VKOSPI", names: ["코스피 200 변동성지수"]},
-    {source: naver_index, symbol: "VKOSPI"}, {source: yfinance, symbol: "^VKOSPI"}]}
+  VKOSPI: {label: "VKOSPI (코스피200)", optional: true, tries: [
+    {source: krx_openapi, endpoint: "idx/drvprod_dd_trd", symbol: "VKOSPI", names: ["코스피 200 변동성지수"]}]}

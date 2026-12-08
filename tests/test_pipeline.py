@@ -106,6 +106,8 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     assert diag["dist_source"]["SEIBro"] == 1
     bm = json.loads((tmp_path / "data" / "benchmarks.json").read_text(encoding="utf-8"))
     assert set(bm) >= {"KOSPI200", "KOSDAQ150", "SPX", "NDX", "fx"} and "tr" in bm["SPX"]
+    meta_out = json.loads((tmp_path / "data" / "meta.json").read_text(encoding="utf-8"))
+    assert meta_out["health"] == "ok" and meta_out["fails"] == []   # 폴백 성공을 장애로 세지 않는다
     assert (tmp_path / "data" / "series" / "US_QYLD.json").exists()
     # 2회차: 신규 종목 탐지
     monkeypatch.setattr(S, "nasdaq_symbol_directory", lambda: pd.DataFrame([
@@ -117,6 +119,65 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     assert next(f for f in u if f["id"] == "US:NEWW")["is_new"] is True
     rq = json.loads((tmp_path / "data" / "review_queue.json").read_text(encoding="utf-8"))
     assert any(d["id"] == "US:JEPI" for d in rq["delisted"])
+
+
+def test_health_fallback_and_optional(monkeypatch):
+    """1순위 실패 후 폴백 성공은 정상, optional 패널 미수집은 WARN(경고)로만 남는다."""
+    bcfg = {
+        "KOSPI200": {"label": "코스피200", "currency": "KRW",
+                     "price": [{"source": "yfinance", "symbol": "^KS200"},
+                               {"source": "naver_index", "symbol": "KPI200"}],
+                     "tr": [{"source": "krx_openapi", "endpoint": "x", "symbol": "코스피 200 TR"},
+                            {"source": "yfinance_adj", "symbol": "069500.KS"}]},
+        "fx": {"USDKRW": {"source": "yfinance", "symbol": "KRW=X"}},
+        "volatility": {"VKOSPI": {"label": "VKOSPI", "optional": True,
+                                   "tries": [{"source": "yfinance", "symbol": "^VKOSPI"}]}},
+    }
+    idx = pd.bdate_range(end="2026-12-04", periods=40)
+
+    def fake(src):
+        if src["symbol"] in ("^KS200", "^VKOSPI"):
+            raise RuntimeError("no data")
+        return pd.Series(np.linspace(100, 110, len(idx)), index=idx)
+
+    monkeypatch.delenv("KRX_API_KEY", raising=False)
+    monkeypatch.setattr(B, "_fetch_index", fake)
+    status: dict = {}
+    out, _ = B.build_benchmarks(bcfg, status)
+    h = B.summarize_health(status)
+    assert out["KOSPI200"]["price"]["src"] == "KPI200"          # 폴백 소스 채택
+    assert "fallback" in status["bench_KOSPI200_price"]
+    assert status["bench_KOSPI200_tr"] == "ok 069500.KS"            # KRX는 키 없음 → skip(실패 아님), ETF TR로 성공
+    assert h["fails"] == [] and h["warnings"] == ["vol_VKOSPI"] and h["health"] == "ok"
+    assert "VKOSPI" not in out["volatility"]
+
+
+def test_health_levels():
+    assert B.summarize_health({"a": "ok X", "b": "fallback Y ← 실패: X: no data",
+                               "c": "skip KRX_API_KEY 미설정"})["health"] == "ok"
+    assert B.summarize_health({"prices": "yfinance FAIL: timeout"})["health"] == "degraded"
+    assert B.summarize_health({"bench_KOSPI200_tr": "WARN 지수 미수집"})["health"] == "ok"
+    s = B.summarize_health({f"b{i}": "FAIL x" for i in range(4)})
+    assert s["health"] == "error" and len(s["fails"]) == 4
+
+
+def test_core_benchmark_total_failure_is_counted(monkeypatch):
+    bcfg = {"NDX": {"label": "나스닥100", "currency": "USD",
+                    "price": [{"source": "yfinance", "symbol": "^NDX"}],
+                    "tr": [{"source": "yfinance", "symbol": "^XNDX"}]},
+            "fx": {"USDKRW": {"source": "yfinance", "symbol": "KRW=X"}},
+            "volatility": {}}
+
+    def boom(src):
+        raise RuntimeError("no data")
+
+    monkeypatch.setattr(B, "_fetch_index", boom)
+    status: dict = {}
+    out, _ = B.build_benchmarks(bcfg, status)
+    h = B.summarize_health(status)
+    assert set(h["fails"]) == {"bench_NDX_price", "bench_NDX_tr", "fx"}
+    assert h["health"] == "degraded"
+    assert "price" not in out["NDX"]
 
 
 def test_derived_fields():

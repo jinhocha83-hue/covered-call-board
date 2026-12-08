@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import traceback
@@ -211,11 +212,10 @@ def main(argv=None) -> int:
         jdump(OUT / "benchmarks.json", bench_out)
     diag = diagnostics(funds, bench_out, status)
     jdump(OUT / "diagnostics.json", diag)
-    fails = [k for k, v in status.items() if "FAIL" in str(v)]
+    health = summarize_health(status)
     jdump(OUT / "meta.json", {
         "updated_kst": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-        "health": "ok" if not fails else ("degraded" if len(fails) <= 3 else "error"),
-        "fails": fails,
+        **health,
         "sample": False,
         "price_asof": diag.get("price_asof"),
         "counts": {"KR": sum(f["market"] == "KR" for f in funds), "US": sum(f["market"] == "US" for f in funds),
@@ -271,35 +271,83 @@ def write_changelog(prev: dict, funds: list[dict], today: str) -> None:
     jdump(path, {"events": log[-1000:]})
 
 
+def summarize_health(status: dict) -> dict:
+    """status 문자열의 수준 표기로 보드 헬스를 판정한다.
+
+    - FAIL: 핵심 데이터(목록·가격·기초지수·환율)를 끝내 받지 못한 경우 → degraded/error
+    - WARN: optional 패널(변동성 등) 미수집 — 보드는 정상, 참고용으로만 남긴다
+    - ok / fallback / skip: 정상 (1순위 실패 후 대체 소스에서 성공한 경우 포함)
+    """
+    fails = [k for k, v in status.items() if "FAIL" in str(v)]
+    warnings = [k for k, v in status.items() if "WARN" in str(v)]
+    health = "ok" if not fails else ("degraded" if len(fails) <= 3 else "error")
+    return {"health": health, "fails": fails, "warnings": warnings}
+
+
+def _skip_reason(src: dict) -> str | None:
+    """키가 없어 건너뛰는 소스 — 실패가 아니라 'skip'으로 기록한다."""
+    if src.get("source") == "krx_openapi" and not os.environ.get("KRX_API_KEY"):
+        return "skip KRX_API_KEY 미설정"
+    return None
+
+
 def build_benchmarks(bcfg, status):
+    """기초지수 시계열 수집 — 소스 폴백.
+
+    1순위 소스가 실패하고 뒤 소스에서 성공하면 'fallback'(정상)으로 기록하고 장애로 세지 않는다.
+    모든 소스가 실패한 항목만 'FAIL'로 집계한다.
+    """
     out, tr_map = {"fx": {}}, {}
     for key, cfg in bcfg.items():
         if key in ("fx", "volatility"):
             continue
         item = {"label": cfg["label"], "currency": cfg["currency"]}
         for basis in ("price", "tr"):
+            got, tried = None, []
             for src in cfg[basis]:
+                skip = _skip_reason(src)
+                if skip:
+                    continue
                 try:
                     s = _fetch_index(src)
                     item[basis] = {**M.to_series_json(s.iloc[-1300:], 2), "src": src["symbol"], "note": src.get("note", "")}
                     if basis == "tr":
                         tr_map[key] = s
+                    got = src["symbol"]
                     break
                 except Exception as e:  # noqa: BLE001
-                    status[f"bench_{key}_{basis}_{src['symbol']}"] = f"FAIL {e}"
+                    tried.append(f"{src['symbol']}: {e}")
+            if got:
+                status[f"bench_{key}_{basis}"] = f"ok {got}" if not tried else f"fallback {got} ← 실패: {'; '.join(tried)}"
+            else:
+                status[f"bench_{key}_{basis}"] = (f"FAIL 모든 소스 실패: {'; '.join(tried)}" if tried
+                                                  else "FAIL 사용 가능한 소스 없음(KRX_API_KEY 미설정)")
         out[key] = item
     out["volatility"] = {}
     for key, cfg in (bcfg.get("volatility") or {}).items():
+        optional = bool(cfg.get("optional"))
+        got, tried = None, []
         for src in cfg["tries"]:
+            if _skip_reason(src):
+                continue
             try:
                 s = _fetch_index(src)
                 out["volatility"][key] = {"label": cfg["label"], **M.to_series_json(s.iloc[-800:], 2)}
+                got = src["symbol"]
                 break
             except Exception as e:  # noqa: BLE001
-                status[f"vol_{key}_{src['symbol']}"] = f"FAIL {e}"
+                tried.append(f"{src['symbol']}: {e}")
+        if got:
+            status[f"vol_{key}"] = f"ok {got}" if not tried else f"fallback {got} ← 실패: {'; '.join(tried)}"
+        else:
+            # optional 패널은 미수집이어도 WARN(참고) — 전체 보드를 '수집 장애'로 만들지 않는다
+            level = "WARN" if optional else "FAIL"
+            detail = "; ".join(tried) or "무료 원천 없음(KRX_API_KEY 미설정)"
+            status[f"vol_{key}"] = f"{level} 지수 미수집 → 패널 제외: {detail}"
     try:
         fx = _fetch_index(bcfg["fx"]["USDKRW"])
         out["fx"]["USDKRW"] = M.to_series_json(fx.iloc[-1300:], 2)
+        status["fx"] = "ok"
     except Exception as e:  # noqa: BLE001
         status["fx"] = f"FAIL {e}"
     return out, tr_map

@@ -37,7 +37,8 @@ const CC = (() => {
     document.querySelector("nav").innerHTML = NAV.map(([k, h, l]) => `<a data-k="${k}" href="${h}" class="${k === active ? "on" : ""}">${l}</a>`).join("");
     const meta = await j("data/meta.json").catch(() => ({}));
     const h = { ok: ["ok", "데이터 정상"], degraded: ["warn", "일부 소스 지연"], error: ["bad", "수집 장애"] }[meta.health || "ok"];
-    document.querySelector("#updated").innerHTML = `<a href="review.html#health" class="health ${h[0]}" title="${esc((meta.fails || []).join(", "))}">● ${h[1]}</a> ${meta.price_asof ? `가격 ${meta.price_asof} · ` : ""}${meta.updated_kst ? `갱신 ${meta.updated_kst} KST` : ""}<button class="theme-btn" id="themeBtn" title="화면 테마">${THEMES[getTheme()]}</button>`;
+    const healthTip = [...(meta.warnings || []).map(w => `참고: ${w}`), ...(meta.fails || []).map(f => `장애: ${f}`)].join(" · ");
+    document.querySelector("#updated").innerHTML = `<a href="review.html#health" class="health ${h[0]}" title="${esc(healthTip)}">● ${h[1]}</a> ${meta.price_asof ? `가격 ${meta.price_asof} · ` : ""}${meta.updated_kst ? `갱신 ${meta.updated_kst} KST` : ""}<button class="theme-btn" id="themeBtn" title="화면 테마">${THEMES[getTheme()]}</button>`;
     document.getElementById("themeBtn").onclick = () => {
       const order = ["auto", "light", "dark"], t = order[(order.indexOf(getTheme()) + 1) % 3];
       try { localStorage.setItem("cc-theme", t); } catch { /* 저장 불가 환경 */ }
