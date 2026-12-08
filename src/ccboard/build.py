@@ -26,6 +26,7 @@ OUT = ROOT / "docs" / "data"
 STATE = ROOT / "data" / "state.json"
 KST = timezone(timedelta(hours=9))
 NEW_DAYS = 30
+LISTING_REFRESH_DAYS = 7  # 상장일 캐시 주기(정적 정보 — 주 1회면 충분)
 
 
 def jdump(path: Path, obj) -> None:
@@ -94,6 +95,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-prices", action="store_true")
     ap.add_argument("--info", action="store_true")
+    ap.add_argument("--listing", action="store_true", help="상장일 캐시 강제 갱신")
     a = ap.parse_args(argv)
 
     kw = C.load_yaml("config/keywords.yaml")
@@ -159,6 +161,10 @@ def main(argv=None) -> int:
             if info.get(k) is not None and (k != "issuer" or f["market"] == "US"):
                 f[k] = info[k]
 
+    # 상장일 — 국내는 첫 거래일(네이버), 미국은 운용 설정일(yfinance). 주 1회 캐시
+    if not a.skip_prices or a.listing:
+        refresh_listing_dates(funds, state, status, today, force=a.listing)
+
     # 기초지수
     bench_out, bench_tr = {}, {}
     if not a.skip_prices:
@@ -178,7 +184,7 @@ def main(argv=None) -> int:
         keep = ("perf", "vol_1y", "mdd_1y", "dist_yield_ttm", "dist_count_ttm", "dist_last", "price_chg_1y", "dist_contrib_1y", "dist_freq",
                 "payout_timing", "target_achievement", "atv20", "premium_discount", "excess_1y", "up_capture", "down_capture",
                 "erosion_alert", "erosion_reasons", "data_quality", "dist_source", "taxable_share_ttm", "next_dist",
-                "last_close", "listing_date_est", "price_asof")
+                "last_close", "listing_date_est", "price_asof", "listing_date", "listing_date_src")
         for f in funds:
             for k in keep:
                 if k in prev_funds.get(f["id"], {}) and k not in f:
@@ -196,6 +202,17 @@ def main(argv=None) -> int:
             except Exception:  # noqa: BLE001
                 f["data_quality"] = "error"
                 traceback.print_exc()
+
+    # 상장일 확정 — 캐시(실측) → 미국 설정일 → 가격 이력 시작일(추정)
+    for f in funds:
+        e = (state.get("listing") or {}).get(f["id"], {})
+        d, src = e.get("d"), e.get("src")
+        if not d and f.get("inception"):
+            d, src = f["inception"], "설정일"
+        if not d and f.get("listing_date_est"):
+            d, src = f["listing_date_est"], "첫 거래일"
+        if d:
+            f["listing_date"], f["listing_date_src"] = d, src
 
     # 리뷰 큐: 신규 or 메타 미확인
     review = [{"id": f["id"], "name": f["name"], "market": f["market"], "first_seen": f["first_seen"],
@@ -227,6 +244,42 @@ def main(argv=None) -> int:
     return 0
 
 
+def refresh_listing_dates(funds: list[dict], state: dict, status: dict, today: str, force: bool = False) -> None:
+    """상장일 수집·캐시(state['listing']).
+
+    국내: 네이버 일별시세의 첫 거래일(=상장일) — 5년 제한 없이 전 이력을 본다.
+    미국: yfinance fundInceptionDate(운용 설정일) — 설정일이 상장일과 사실상 같다.
+    값이 없는 종목이 생기면 주기를 기다리지 않고 그 종목만 채운다.
+    """
+    lst = state.setdefault("listing", {})
+    last = state.get("listing_refreshed")
+    due = (force or not last or not all(f["id"] in lst for f in funds)
+           or (datetime.fromisoformat(today) - datetime.fromisoformat(last)).days >= LISTING_REFRESH_DAYS)
+    if not due:
+        return
+    n_ok = n_fail = 0
+    for f in funds:
+        fid = f["id"]
+        if f["market"] == "KR":
+            if lst.get(fid, {}).get("d"):
+                n_ok += 1
+                continue
+            try:
+                lst[fid] = {"d": S.naver_first_trade_date(f["ticker"]), "src": "상장일"}
+                n_ok += 1
+                time.sleep(0.15)
+            except Exception:  # noqa: BLE001
+                n_fail += 1
+        else:
+            info = (state.get("info") or {}).get(fid) or {}
+            d = info.get("inception") or info.get("first_trade_date")
+            if d:
+                lst[fid] = {"d": d, "src": "설정일"}
+                n_ok += 1
+    state["listing_refreshed"] = today
+    status["listing_dates"] = f"ok {n_ok}" if not n_fail else f"ok {n_ok} · 실패 {n_fail}(직전 값·가격이력 유지)"
+
+
 def diagnostics(funds: list[dict], bench_out: dict, status: dict) -> dict:
     """첫 실행·장애 점검용 커버리지 리포트 (review.html 에 표시)."""
     def cnt(pred):
@@ -238,6 +291,9 @@ def diagnostics(funds: list[dict], bench_out: dict, status: dict) -> dict:
         "quality": {q: cnt(lambda f, q=q: f.get("data_quality") == q) for q in ("tr", "price_only", "no_data", "error")},
         "dist_source": {s: cnt(lambda f, s=s: f.get("dist_source") == s) for s in ("SEIBro", "수동 CSV", "yfinance", None)},
         "kr_taxable_known": cnt(lambda f: f.get("taxable_share_ttm") is not None),
+        "listing_date": {s_: cnt(lambda f, s_=s_: f.get("listing_date_src") == s_)
+                         for s_ in ("상장일", "설정일", "첫 거래일")},
+        "listing_date_missing": [f["id"] for f in funds if not f.get("listing_date")][:50],
         "meta_status": {s: cnt(lambda f, s=s: f.get("status") == s) for s in ("verified", "reported", "auto")},
         "stale_price": [f["id"] for f in funds if f.get("price_asof") and asof and f["price_asof"] < asof[-1][:8] + "01"][:50],
         "benchmarks": {k: {b: (v.get(b) or {}).get("src") for b in ("price", "tr")} for k, v in bench_out.items() if k not in ("fx", "volatility")},

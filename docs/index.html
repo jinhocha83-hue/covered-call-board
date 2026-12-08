@@ -52,6 +52,7 @@
   <div class="tbl-wrap board-wrap"><table id="tbl" class="board"><thead></thead><tbody></tbody></table></div>
   <div class="cards" id="cards"></div>
   <p class="note">수익률은 분배금 재투자(TR) 기준. <b>1년 분배율</b> = 최근 1년 분배금 합계 ÷ 최신 종가(TTM). <b>최근 분배율</b> = 직전 분배 1회의 분배율(분배락 전일 종가 대비)을 최근 1년 지급횟수로 연환산한 값 — 뒤의 작은 글씨가 회차 분배율·분배락일. ‘분배 기여’ = 1Y TR − 1Y 가격변화. 메타 배지: <b>확인</b>(투자설명서) · <b>공시·기사</b>(운용사 페이지·보도) · <b>추정</b>(이름 기반) — 마우스를 올리면 출처. ‘지급시점’은 분배락일 기준. ⚠ 원금침식 경고는 고분배 대비 가격 하락·TR 손실 조건(툴팁에 사유). 품질 ‘가격’은 분배금 미수집으로 TR이 아님.
+  상장일: 국내는 첫 거래일(네이버 금융), 미국은 운용 설정일(yfinance) — 마우스를 올리면 기준이 표시됩니다.
   분배 출처: 국내는 SEIBro(예탁결제원 분배금지급현황) 우선, 미국은 yfinance. 과세분(1Y)은 운용사 공시 과세표준액 기준이며 *표시는 메타 기록값.</p>
 
   <details class="sum-sec" id="sumSec">
@@ -86,6 +87,11 @@ const distLastCell = f => {
   return `<span title="${CC.esc(tip)}">${CC.fmt(d.annualized, 1, "%")}<span class="sub2">${CC.fmt(d.pct, 2, "%")}·${md}</span></span>`;
 };
 const benchText = f => CC.BENCH[f.benchmark] || f.benchmark || "–";
+const listingCell = f => {
+  if (!f.listing_date) return '<span class="muted">–</span>';
+  const tip = `${f.listing_date} · ${f.listing_date_src || "상장일"}`;
+  return `<span title="${CC.esc(tip)}">${f.listing_date.slice(2).replace(/-/g, ".")}</span>`;
+};
 const median = a => { const s = a.filter(v => v != null && !Number.isNaN(v)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
 // [key, label, render, cls, views, tip, sort]
@@ -106,8 +112,9 @@ const COLS = [
   { k: "r6m", l: "6M", cls: "num", views: CORE, tip: "6개월 수익률(TR)", render: f => pc(f.perf?.["6m"]) },
   { k: "r1y", l: "1Y", cls: "num", views: CORE, tip: "1년 수익률(TR, 분배 재투자)", render: f => pc(f.perf?.["1y"]) },
   { k: "rytd", l: "YTD", cls: "num", views: CORE, tip: "연초 이후 수익률(TR)", render: f => pc(f.perf?.ytd) },
+  { k: "listing_date", l: "상장일", cls: "num group-start", views: CORE, tip: "상장일 — 국내는 첫 거래일(네이버), 미국은 운용 설정일(yfinance). 클릭하면 최신/오래된 상장 순 정렬", render: listingCell },
   // ↓ 여기부터 상세(구조·분류) — 수익률 뒤쪽
-  { k: "type1", l: "유형", cls: "group-start", views: CORE, tip: "지수형/종목형/기타", render: f => f.type1 || "–" },
+  { k: "type1", l: "유형", cls: "", views: CORE, tip: "지수형/종목형/기타", render: f => f.type1 || "–" },
   { k: "type2", l: "세부", cls: "", views: CORE, tip: "세부유형(대표지수·배당·단일종목 등)", render: f => f.type2 || "–" },
   { k: "ratio_type", l: "매도비중 구조", cls: "", views: CORE, tip: "고정/부분/타겟(가변) 등 콜 매도 비중 구조", render: f => CC.esc(f.ratio_type || "–") },
   { k: "call_ratio_pct", l: "매도비중", cls: "num", views: CORE, tip: "콜옵션 매도 비중(%)", render: f => CC.ratioText(f) },
@@ -290,6 +297,7 @@ function cardHtml(f) {
       <div><span>순자산</span><b>${CC.aumText(f)}</b></div>
       <div><span>1년 분배율</span><b>${f.dist_yield_ttm == null ? "–" : CC.fmt(f.dist_yield_ttm, 1, "%")}</b></div>
       <div><span>최근 분배율</span><b>${f.dist_last ? CC.fmt(f.dist_last.annualized, 1, "%") : "–"}</b></div>
+      <div><span>상장일</span><b>${f.listing_date || "–"}</b></div>
     </div>
     <div class="perf">${perfs}</div>
   </article>`;
@@ -323,6 +331,7 @@ function exportCsv() {
     if (c.k === "name") return f.name;
     if (c.k === "issuer") return f.issuer || "";
     if (c.k === "dist_last_annualized") return f.dist_last ? `${f.dist_last.annualized}% (직전 ${f.dist_last.pct}% · ${f.dist_last.date})` : "";
+    if (c.k === "listing_date") return f.listing_date || "";
     const h = c.render ? c.render(f) : (f[c.k] ?? "");
     return String(h).replace(/<[^>]+>/g, "").replace("⚠ ", "").trim();
   };
@@ -368,6 +377,7 @@ async function openDrawer(id) {
     ["다음 분배(확정)", CC.nextDist(f)],
     ["세제", f.kr_tax_type + (f.taxable_share_ttm != null ? ` · 최근 1년 과세분 ${CC.fmt(f.taxable_share_ttm, 1, "%")}(운용사 과표)` : f.taxable_share_pct != null ? ` · 과세분 ${f.taxable_share_pct}%(메타)` : "")],
     ["가격 기준일", f.price_asof || "–"],
+    ["상장일", f.listing_date ? `${f.listing_date} (${f.listing_date_src || "상장일"})` : "–"],
     ["비교지수", benchText(f)],
     ["메모", CC.esc(f.notes || "–")],
     ["메타 출처", `${CC.statusBadge(f)} ${CC.esc(f.meta_source)}`],

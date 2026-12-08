@@ -166,7 +166,7 @@ td.name a:hover { color: var(--accent); text-decoration: underline; }
 .cc-card .hd .nm { font-weight: 600; font-size: 14px; }
 .cc-card .hd .nm a { color: var(--text-primary); }
 .cc-card .hd .meta { color: var(--text-muted); font-size: 11px; margin-top: 2px; }
-.cc-card .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 8px; margin-top: 9px; }
+.cc-card .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 8px; margin-top: 9px; }
 .cc-card .grid > div { background: var(--surface-2); border-radius: 7px; padding: 5px 7px; }
 .cc-card .grid span { display: block; color: var(--text-muted); font-size: 10.5px; }
 .cc-card .grid b { font-size: 13px; font-variant-numeric: tabular-nums; }

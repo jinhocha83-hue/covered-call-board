@@ -15,7 +15,7 @@ import io
 import os
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 import requests
@@ -80,6 +80,17 @@ def naver_daily_close(code: str, start: str = "20200101") -> pd.Series:
     s = pd.Series(df.iloc[:, 4].astype(float).values,
                   index=pd.to_datetime(df.iloc[:, 0].astype(str).str.strip()))
     return s.sort_index()
+
+
+def naver_first_trade_date(code: str) -> str:
+    """국내 종목 첫 거래일 = 상장일 (네이버 일별시세 전체 이력의 첫 행).
+
+    ETF는 상장일에 바로 거래가 시작되므로 첫 거래일이 곧 상장일이다(예: 069500 → 2002-10-14).
+    """
+    s = naver_daily_close(code, start="19900101").dropna()
+    if s.empty:
+        raise RuntimeError(f"가격 이력 없음: {code}")
+    return s.index[0].strftime("%Y-%m-%d")
 
 
 def naver_index_close(symbol: str, count: int = 1500) -> pd.Series:
@@ -148,12 +159,14 @@ def yf_info(symbol: str) -> dict:
     info = yf.Ticker(symbol).info or {}
     er = info.get("netExpenseRatio") or info.get("annualReportExpenseRatio")
     inc = info.get("fundInceptionDate")
+    ft = info.get("firstTradeDateEpochUtc")
     return {
         "aum_usd": info.get("totalAssets"),
         "expense_ratio": float(er) if er is not None else None,
         "issuer": info.get("fundFamily"),
         "long_name": info.get("longName"),
-        "inception": datetime.utcfromtimestamp(inc).strftime("%Y-%m-%d") if inc else None,
+        "inception": datetime.fromtimestamp(inc, tz=UTC).strftime("%Y-%m-%d") if inc else None,
+        "first_trade_date": datetime.fromtimestamp(ft, tz=UTC).strftime("%Y-%m-%d") if ft else None,
         "category": info.get("category"),
     }
 

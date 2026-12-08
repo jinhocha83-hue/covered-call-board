@@ -83,6 +83,7 @@ def test_build_end_to_end(tmp_path, monkeypatch):
         s: _fake_hist(seed=i) for i, s in enumerate(syms) if s != "0177R0.KS"})
     monkeypatch.setattr(S, "yf_info", lambda s: {"aum_usd": 1e9, "expense_ratio": 0.006, "issuer": "X", "inception": "2020-01-01"})
     monkeypatch.setattr(S, "naver_daily_close", lambda code, start="20200101": _fake_hist(300)["close"])
+    monkeypatch.setattr(S, "naver_first_trade_date", lambda code: "2019-05-02")
     monkeypatch.setattr(S, "naver_index_close", lambda sym, count=1500: _fake_hist(seed=9)["close"])
     monkeypatch.delenv("KRX_API_KEY", raising=False)
     from ccboard import kr_dist as KD
@@ -102,7 +103,12 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     kodex = next(f for f in u if f["id"] == "KR:498400")
     assert kodex["dist_source"] == "SEIBro" and kodex["taxable_share_ttm"] == 5.0
     assert kodex["dist_count_ttm"] == 2 and kodex["next_dist"]["amount"] == 1.0
+    # 상장일: 국내는 첫 거래일(실측), 미국은 설정일 — 가격 이력(5년)보다 정확한 값이 표시된다
+    assert kodex["listing_date"] == "2019-05-02" and kodex["listing_date_src"] == "상장일"
+    qyld = next(f for f in u if f["id"] == "US:QYLD")
+    assert qyld["listing_date"] == "2020-01-01" and qyld["listing_date_src"] == "설정일"
     diag = json.loads((tmp_path / "data" / "diagnostics.json").read_text(encoding="utf-8"))
+    assert diag["listing_date"] == {"상장일": 2, "설정일": 2, "첫 거래일": 0}
     assert diag["dist_source"]["SEIBro"] == 1
     bm = json.loads((tmp_path / "data" / "benchmarks.json").read_text(encoding="utf-8"))
     assert set(bm) >= {"KOSPI200", "KOSDAQ150", "SPX", "NDX", "fx"} and "tr" in bm["SPX"]
@@ -117,6 +123,9 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     B.main(["--skip-prices"])
     u = json.loads((tmp_path / "data" / "universe.json").read_text(encoding="utf-8"))["funds"]
     assert next(f for f in u if f["id"] == "US:NEWW")["is_new"] is True
+    # --skip-prices(일일 자동 갱신)에서도 상장일이 유지된다
+    assert next(f for f in u if f["id"] == "KR:498400")["listing_date"] == "2019-05-02"
+    assert next(f for f in u if f["id"] == "US:QYLD")["listing_date"] == "2020-01-01"
     rq = json.loads((tmp_path / "data" / "review_queue.json").read_text(encoding="utf-8"))
     assert any(d["id"] == "US:JEPI" for d in rq["delisted"])
 
