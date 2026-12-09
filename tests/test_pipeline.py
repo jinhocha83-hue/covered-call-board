@@ -247,3 +247,37 @@ def test_changelog(tmp_path, monkeypatch):
     ev = json.loads((tmp_path / "changelog.json").read_text(encoding="utf-8"))["events"]
     kinds = sorted(e["type"] for e in ev)
     assert kinds == ["메타변경", "명칭변경", "이탈", "편입"]
+
+
+def test_krx_index_recent_empty_is_retried(monkeypatch, tmp_path):
+    """일일 리프레시(06:40)가 기준일 공개(다음 영업일 08:00) 전에 돌아도 빈 응답을 캐시에 굳히지 않는다."""
+    from datetime import date, timedelta
+
+    monkeypatch.setenv("KRX_API_KEY", "dummy")
+    monkeypatch.setattr(S, "KRX_IDX_CACHE", tmp_path / "krx_index_cache.json")
+    monkeypatch.setattr(S.time, "sleep", lambda s: None)
+    bdays = list(pd.bdate_range(end=date.today() - timedelta(days=1), periods=25))
+    published = {d.strftime("%Y%m%d"): [{"IDX_NM": "코스피 200 변동성지수", "CLSPRC_IDX": f"{50 + i}"}]
+                 for i, d in enumerate(bdays[:-1])}
+
+    class R:
+        status_code = 200
+
+        def __init__(self, rows):
+            self._rows = rows
+
+        def json(self):
+            return {"OutBlock_1": self._rows}
+
+    monkeypatch.setattr(S.requests, "get", lambda url, params=None, headers=None, timeout=None:
+                        R(published.get(params["basDd"], [])))
+    s = S.krx_index_series("idx/drvprod_dd_trd", ["코스피 200 변동성지수"], days=25)
+    newest = bdays[-1].strftime("%Y%m%d")
+    assert len(s) == 24 and newest not in {d.strftime("%Y%m%d") for d in s.index}
+    cache = json.loads((tmp_path / "krx_index_cache.json").read_text(encoding="utf-8"))
+    assert newest not in cache["idx/drvprod_dd_trd"]        # 미공개 빈 응답은 기록하지 않는다
+
+    # 다음 실행(=공개 이후)에 그날 값이 채워진다
+    published[newest] = [{"IDX_NM": "코스피 200 변동성지수", "CLSPRC_IDX": "60"}]
+    s2 = S.krx_index_series("idx/drvprod_dd_trd", ["코스피 200 변동성지수"], days=25)
+    assert len(s2) == 25 and s2.index[-1].strftime("%Y%m%d") == newest

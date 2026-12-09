@@ -173,6 +173,9 @@ def yf_info(symbol: str) -> dict:
 
 # ---------------------------------------------------------------- KRX OpenAPI 지수(선택, KRX_API_KEY)
 KRX_IDX_CACHE = __import__("pathlib").Path(__file__).resolve().parents[2] / "data" / "krx_index_cache.json"
+# KRX OpenAPI는 기준일 자료를 '다음 영업일 08:00 KST'에 공개한다. 그 전 실행(06:40·07:40 리프레시)이 받는
+# 빈 응답은 휴장일이 아니라 '아직 미공개'이므로, 이 기간 안의 빈 응답은 캐시에 굳히지 않고 다음 실행에서 다시 받는다.
+KRX_PUBLISH_SETTLE_DAYS = 5
 
 
 def krx_index_series(endpoint: str, names: list[str], days: int = 400, max_calls: int = 320) -> pd.Series:
@@ -188,27 +191,34 @@ def krx_index_series(endpoint: str, names: list[str], days: int = 400, max_calls
         raise RuntimeError("KRX_API_KEY 없음")
     cache = _json.loads(KRX_IDX_CACHE.read_text(encoding="utf-8")) if KRX_IDX_CACHE.exists() else {}
     ep = cache.setdefault(endpoint, {})
-    want = [d.strftime("%Y%m%d") for d in pd.bdate_range(end=date.today() - timedelta(days=1), periods=days)]
-    missing = [d for d in reversed(want) if d not in ep][:max_calls]
-    for d in missing:
-        r = requests.get(f"https://data-dbg.krx.co.kr/svc/apis/{endpoint}", params={"basDd": d},
-                         headers={"AUTH_KEY": key, **UA}, timeout=TIMEOUT)
-        if r.status_code == 401:
-            raise RuntimeError(f"KRX OpenAPI 401 — '{endpoint}' 서비스 이용신청·승인 필요")
-        if r.status_code != 200:
-            continue
-        rows = r.json().get("OutBlock_1") or []
-        day = {}
-        for x in rows:
-            nm = str(x.get("IDX_NM", "")).strip()
-            try:
-                day[nm] = float(str(x.get("CLSPRC_IDX", "")).replace(",", ""))
-            except ValueError:
+    today = date.today()
+    want = list(pd.bdate_range(end=today - timedelta(days=1), periods=days))
+    missing = [d for d in reversed(want) if d.strftime("%Y%m%d") not in ep][:max_calls]
+    try:
+        for ts in missing:
+            d = ts.strftime("%Y%m%d")
+            r = requests.get(f"https://data-dbg.krx.co.kr/svc/apis/{endpoint}", params={"basDd": d},
+                             headers={"AUTH_KEY": key, **UA}, timeout=TIMEOUT)
+            if r.status_code == 401:
+                raise RuntimeError(f"KRX OpenAPI 401 — '{endpoint}' 서비스 이용신청·승인 필요")
+            if r.status_code != 200:
                 continue
-        ep[d] = day  # 휴장일은 빈 dict 로 기록해 재요청하지 않음
-        time.sleep(0.05)
-    KRX_IDX_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    KRX_IDX_CACHE.write_text(_json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            rows = r.json().get("OutBlock_1") or []
+            if not rows and (today - ts.date()).days < KRX_PUBLISH_SETTLE_DAYS:
+                continue  # 아직 공개 전 — 캐시하지 않고 다음 실행에서 재시도
+            day = {}
+            for x in rows:
+                nm = str(x.get("IDX_NM", "")).strip()
+                try:
+                    day[nm] = float(str(x.get("CLSPRC_IDX", "")).replace(",", ""))
+                except ValueError:
+                    continue
+            ep[d] = day  # 공개된 빈 응답(휴장일)만 기록해 재요청하지 않음
+            time.sleep(0.05)
+    finally:
+        # 중간에 401·예외로 끝나도 이미 받은 날짜는 남긴다
+        KRX_IDX_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        KRX_IDX_CACHE.write_text(_json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     pts = {}
     for d, day in ep.items():
         for nm in names:
