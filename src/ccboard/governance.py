@@ -4,7 +4,7 @@
 - `data/strategy_meta.yaml`: 모든 항목에 `source` 필수, `verified: true` 는 `checked_at`(YYYY-MM-DD) 필수
 - `src/`·`scripts/` 코드에 FunETF·ETFCHECK 자동 수집(funetf/etfcheck) 흔적 금지
   → DESIGN_DECISIONS.md: 두 사이트는 사람이 화면으로 대조하는 참고처일 뿐, 스크립트 수집 대상이 아니다
-- 린트 억제 주석(noqa) 금지 → 규칙을 끌 일이 생기면 pyproject.toml 에 이유와 함께 정책으로 남긴다
+- 린트 억제 주석으로 넘기지 않는다 → 규칙을 끌 일이 생기면 pyproject.toml 에 이유와 함께 정책으로 남긴다
 """
 from __future__ import annotations
 
