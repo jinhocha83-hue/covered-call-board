@@ -29,7 +29,7 @@ def risk_stats(tr: pd.Series, days: int = 252) -> dict:
     tr = tr.dropna().iloc[-days - 1:]
     if len(tr) < 40:
         return {}
-    r = tr.pct_change(fill_method=None).dropna()
+    r = tr.pct_change().dropna()
     vol = r.std() * math.sqrt(252) * 100
     dd = (tr / tr.cummax() - 1).min() * 100
     return {"vol_1y": round(float(vol), 2), "mdd_1y": round(float(dd), 2)}
@@ -58,7 +58,7 @@ def _month_end_returns(s: pd.Series) -> pd.Series:
     경고를 내는 버전이 있어(결과는 동일) 쓰지 않는다.
     """
     s = s.dropna()
-    return s.groupby(s.index.to_period("M")).last().pct_change(fill_method=None)
+    return s.groupby(s.index.to_period("M")).last().pct_change()
 
 
 def dist_yield_ttm(close: pd.Series, div: pd.Series) -> float | None:
