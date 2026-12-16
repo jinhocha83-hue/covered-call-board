@@ -26,6 +26,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Lint
         run: python -m ruff check src scripts tests
+      - name: Test
+        run: python -m pytest -q
       - name: Build data
         env:
           PYTHONPATH: src
