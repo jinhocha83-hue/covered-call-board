@@ -18,7 +18,6 @@ def period_returns(tr: pd.Series) -> dict:
     for k, n in PERIODS.items():
         if len(tr) > n:
             out[k] = round((last / tr.iloc[-n - 1] - 1) * 100, 2)
-    ytd = tr[tr.index.year == tr.index[-1].year]
     prev = tr[tr.index.year < tr.index[-1].year]
     if len(prev):
         out["ytd"] = round((last / prev.iloc[-1] - 1) * 100, 2)
@@ -30,7 +29,7 @@ def risk_stats(tr: pd.Series, days: int = 252) -> dict:
     tr = tr.dropna().iloc[-days - 1:]
     if len(tr) < 40:
         return {}
-    r = tr.pct_change().dropna()
+    r = tr.pct_change(fill_method=None).dropna()
     vol = r.std() * math.sqrt(252) * 100
     dd = (tr / tr.cummax() - 1).min() * 100
     return {"vol_1y": round(float(vol), 2), "mdd_1y": round(float(dd), 2)}
@@ -38,8 +37,8 @@ def risk_stats(tr: pd.Series, days: int = 252) -> dict:
 
 def capture(fund_tr: pd.Series, bench_tr: pd.Series) -> dict:
     """월간 수익률 기준 상승/하락 포착률(%)."""
-    f = fund_tr.resample("ME").last().pct_change()
-    b = bench_tr.reindex(fund_tr.index, method="ffill").resample("ME").last().pct_change()
+    f = _month_end_returns(fund_tr)
+    b = _month_end_returns(bench_tr.reindex(fund_tr.index, method="ffill"))
     df = pd.concat([f, b], axis=1, keys=["f", "b"]).dropna().iloc[-36:]
     if len(df) < 6:
         return {}
@@ -52,11 +51,21 @@ def capture(fund_tr: pd.Series, bench_tr: pd.Series) -> dict:
     return res
 
 
+def _month_end_returns(s: pd.Series) -> pd.Series:
+    """일별 시계열 → 월별 마지막 값의 수익률(NaN 은 건너뛴다).
+
+    월말 값은 groupby(월).last() 로 뽑는다 — `resample("ME")` 는 pandas 내부에서 NumPy timedelta
+    경고를 내는 버전이 있어(결과는 동일) 쓰지 않는다.
+    """
+    s = s.dropna()
+    return s.groupby(s.index.to_period("M")).last().pct_change(fill_method=None)
+
+
 def dist_yield_ttm(close: pd.Series, div: pd.Series) -> float | None:
     if div is None or close.dropna().empty:
         return None
     end = close.index[-1]
-    d = div[(div.index > end - pd.Timedelta(days=365)) & (div > 0)]
+    d = div[(div.index > end - pd.Timedelta(365, "D")) & (div > 0)]
     if d.empty:
         return None
     return round(float(d.sum() / close.dropna().iloc[-1] * 100), 2)
@@ -66,14 +75,14 @@ def dist_count_ttm(div: pd.Series) -> int:
     if div is None or div.empty:
         return 0
     end = div.index[-1]
-    return int(((div.index > end - pd.Timedelta(days=365)) & (div > 0)).sum())
+    return int(((div.index > end - pd.Timedelta(365, "D")) & (div > 0)).sum())
 
 
 def dist_recent(close: pd.Series, div: pd.Series | None, count_ttm: int | None = None) -> dict | None:
     """직전 분배 1회의 분배율(%)과 그 연환산 분배율(%/년).
 
-    - pct: 직전 분배금 ÷ 분배락 전일 종가 × 100 (회차 분배율)
-    - annualized: pct × 최근 1년 지급횟수 — 최근 분배 속도를 1년 기준으로 환산한 값
+    - pct: 직전 분배금 ÷ 분배락 전일 종가 * 100 (회차 분배율)
+    - annualized: pct * 최근 1년 지급횟수 — 최근 분배 속도를 1년 기준으로 환산한 값
       (월배당 12, 주배당 52, 분기 4 …). 1년 분배율(TTM)과 나란히 보면 분배금의 최근 추세를 알 수 있다.
     """
     if div is None:
@@ -155,7 +164,7 @@ def dist_pattern(div: pd.Series | None) -> tuple[str | None, str | None]:
     d = div[div > 0]
     if d.empty:
         return None, None
-    d = d[d.index > d.index[-1] - pd.Timedelta(days=365)]
+    d = d[d.index > d.index[-1] - pd.Timedelta(365, "D")]
     n = len(d)
     if n >= 40:
         wd = pd.Series(d.index.weekday).mode().iloc[0]

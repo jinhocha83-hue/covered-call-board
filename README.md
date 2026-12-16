@@ -40,12 +40,19 @@
 ## 로컬 실행
 ```bash
 pip install -r requirements.txt
-pytest -q
+ruff check src scripts tests                # 정적 분석 (CI와 같은 명령)
+pytest -q                                   # 테스트 (경고도 실패로 처리)
 PYTHONPATH=src python -m ccboard.build      # 실데이터 수집
 PYTHONPATH=src python -m ccboard.filings    # 공시 스캔
 python scripts/make_sample_data.py          # (선택) 오프라인 샘플 데이터
 python -m http.server -d docs 8000          # http://localhost:8000
 ```
+
+### 품질 게이트
+- `ruff check src scripts tests`: 0건이어야 한다(`pyproject.toml` 규칙, 줄 길이 140자).
+- `pytest`: `filterwarnings = error` — pandas/NumPy 경고도 실패다. 새 경고는 원인을 없앤다.
+- 수집 상태는 `HealthStatus(level·source·detail)` 구조로 기록한다. `docs/data/universe.json`·`meta.json(health·fails·warnings·status·checks)` 참고.
+- 거버넌스 규칙(`tests/test_governance.py`): `strategy_meta.yaml` 은 모든 항목 `source` 필수, `verified: true` 는 `checked_at`(YYYY-MM-DD) 필수. FunETF·ETFCHECK 수집 코드 금지.
 
 ## 데이터 소스
 | 데이터 | 소스 (우선순위) |

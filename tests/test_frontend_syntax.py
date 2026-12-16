@@ -14,7 +14,8 @@ def _sources():
     for js in sorted((DOCS / "assets").glob("*.js")):
         yield js.name, js.read_text(encoding="utf-8")
     for html in sorted(DOCS.glob("*.html")):
-        for i, block in enumerate(re.findall(r"<script>(.*?)</script>", html.read_text(encoding="utf-8"), re.S)):
+        text = html.read_text(encoding="utf-8")
+        for i, block in enumerate(re.findall(r"<script>(.*?)</script>", text, re.DOTALL)):
             yield f"{html.name}#{i}", block
 
 

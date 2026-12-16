@@ -87,11 +87,11 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "naver_index_close", lambda sym, count=1500: _fake_hist(seed=9)["close"])
     monkeypatch.delenv("KRX_API_KEY", raising=False)
     from ccboard import kr_dist as KD
-    monkeypatch.setattr(KD, "refresh_seibro", lambda today=None, status=None: {
+    monkeypatch.setattr(KD, "refresh_seibro", lambda today=None, log=None: {
         "498400": [{"code": "498400", "record": "2026-10-15", "pay": "2026-10-17", "amount": 120.0, "kind": "이익분배"},
                    {"code": "498400", "record": "2026-11-14", "pay": "2026-11-18", "amount": 118.0, "kind": "이익분배"},
                    {"code": "498400", "record": "2099-01-15", "pay": "2099-01-19", "amount": 1.0, "kind": "이익분배"}]})
-    monkeypatch.setattr(KD, "load_manual", lambda: {})
+    monkeypatch.setattr(KD, "load_manual", dict)
     monkeypatch.setattr(KD, "load_taxable", lambda: {"498400|2026-10-15": 6.0, "498400|2026-11-14": 6.0})
 
     assert B.main([]) == 0
@@ -131,7 +131,7 @@ def test_build_end_to_end(tmp_path, monkeypatch):
 
 
 def test_health_fallback_and_optional(monkeypatch):
-    """1순위 실패 후 폴백 성공은 정상, optional 패널 미수집은 WARN(경고)로만 남는다."""
+    """1순위 실패 후 폴백 성공은 정상(FALLBACK), optional 패널 미수집은 WARN 으로만 남는다."""
     bcfg = {
         "KOSPI200": {"label": "코스피200", "currency": "KRW",
                      "price": [{"source": "yfinance", "symbol": "^KS200"},
@@ -140,7 +140,7 @@ def test_health_fallback_and_optional(monkeypatch):
                             {"source": "yfinance_adj", "symbol": "069500.KS"}]},
         "fx": {"USDKRW": {"source": "yfinance", "symbol": "KRW=X"}},
         "volatility": {"VKOSPI": {"label": "VKOSPI", "optional": True,
-                                   "tries": [{"source": "yfinance", "symbol": "^VKOSPI"}]}},
+                                  "tries": [{"source": "yfinance", "symbol": "^VKOSPI"}]}},
     }
     idx = pd.bdate_range(end="2026-12-04", periods=40)
 
@@ -151,23 +151,54 @@ def test_health_fallback_and_optional(monkeypatch):
 
     monkeypatch.delenv("KRX_API_KEY", raising=False)
     monkeypatch.setattr(B, "_fetch_index", fake)
-    status: dict = {}
-    out, _ = B.build_benchmarks(bcfg, status)
-    h = B.summarize_health(status)
-    assert out["KOSPI200"]["price"]["src"] == "KPI200"          # 폴백 소스 채택
-    assert "fallback" in status["bench_KOSPI200_price"]
-    assert status["bench_KOSPI200_tr"] == "ok 069500.KS"            # KRX는 키 없음 → skip(실패 아님), ETF TR로 성공
-    assert h["fails"] == [] and h["warnings"] == ["vol_VKOSPI"] and h["health"] == "ok"
+    log = B.StatusLog()
+    out, _ = B.build_benchmarks(bcfg, log)
+    assert out["KOSPI200"]["price"]["src"] == "KPI200"                 # 폴백 소스 채택
+    assert log.level_of("bench_KOSPI200_price") is B.Level.FALLBACK    # 실패가 아니라 폴백(정상)
+    assert log.get("bench_KOSPI200_price").source == "KPI200"
+    assert log.level_of("bench_KOSPI200_tr") is B.Level.OK             # KRX는 키 없음 → 건너뜀, ETF TR로 성공
+    assert log.level_of("vol_VKOSPI") is B.Level.WARN                  # optional 패널 미수집
+    h = B.summarize_health(log)
+    assert h["fails"] == []
+    assert h["warnings"] == ["vol_VKOSPI"]
+    assert h["health"] == "ok"
     assert "VKOSPI" not in out["volatility"]
 
 
-def test_health_levels():
-    assert B.summarize_health({"a": "ok X", "b": "fallback Y ← 실패: X: no data",
-                               "c": "skip KRX_API_KEY 미설정"})["health"] == "ok"
-    assert B.summarize_health({"prices": "FAIL yfinance: timeout"})["health"] == "degraded"
-    assert B.summarize_health({"bench_KOSPI200_tr": "WARN 지수 미수집"})["health"] == "ok"
-    s = B.summarize_health({f"b{i}": "FAIL x" for i in range(4)})
-    assert s["health"] == "error" and len(s["fails"]) == 4
+def test_health_levels_and_no_string_parsing():
+    """헬스는 level 로만 판정한다 — detail 문구에 FAIL/WARN 이 들어 있어도 오분류하지 않는다."""
+    log = B.StatusLog()
+    log.ok("prices", detail="FAIL 은 아니고 정상입니다")
+    log.fallback("bench_a", detail="실패: FAIL 401 unauthorized", source="KPI200")
+    log.skip("listing", detail="--skip-prices")
+    assert B.summarize_health(log)["health"] == "ok"
+    assert B.summarize_health(log)["fails"] == []
+
+    log.warn("vol_VKOSPI", detail="FAIL 하진 않지만 미수집")
+    h = B.summarize_health(log)
+    assert h["health"] == "ok" and h["warnings"] == ["vol_VKOSPI"]
+
+    log.fail("prices", detail="timeout")
+    h = B.summarize_health(log)
+    assert h["fails"] == ["prices"] and h["health"] == "degraded"
+
+    many = B.StatusLog()
+    for i in range(4):
+        many.fail(f"b{i}", detail="x")
+    assert B.summarize_health(many)["health"] == "error"
+
+
+def test_health_status_object_shape():
+    """HealthStatus 는 level·source·detail 을 가지며, 사람이 읽는 한 줄도 함께 준다."""
+    st = B.HealthStatus(key="prices", level=B.Level.FALLBACK, source="KPI200", detail="실패: ^KS200: no data")
+    assert st.to_dict() == {"key": "prices", "level": "fallback", "source": "KPI200",
+                            "detail": "실패: ^KS200: no data"}
+    assert st.line == "fallback KPI200 실패: ^KS200: no data"
+    log = B.StatusLog()
+    log.ok("prices", detail="25/25종목", source="yfinance")
+    log.fail("fx", detail="timeout")
+    assert log.as_dict() == {"prices": "ok yfinance 25/25종목", "fx": "fail timeout"}
+    assert len(log) == 2 and "prices" in log
 
 
 def test_core_benchmark_total_failure_is_counted(monkeypatch):
@@ -181,9 +212,9 @@ def test_core_benchmark_total_failure_is_counted(monkeypatch):
         raise RuntimeError("no data")
 
     monkeypatch.setattr(B, "_fetch_index", boom)
-    status: dict = {}
-    out, _ = B.build_benchmarks(bcfg, status)
-    h = B.summarize_health(status)
+    log = B.StatusLog()
+    out, _ = B.build_benchmarks(bcfg, log)
+    h = B.summarize_health(log)
     assert set(h["fails"]) == {"bench_NDX_price", "bench_NDX_tr", "fx"}
     assert h["health"] == "degraded"
     assert "price" not in out["NDX"]

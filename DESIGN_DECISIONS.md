@@ -15,7 +15,7 @@
 | 수익률 분해(TR = 가격 + 분배 기여), 원금 침식 경고 | build.py, 보드 배지·드로어 |
 | 20일 평균 거래대금, 국내 괴리율 | build.py |
 | 신규/상폐/명칭·전략 변경 changelog | docs/data/changelog.json, review.html |
-| 데이터 헬스 배지 | 헤더 |
+| 데이터 헬스 배지 | 헤더 — 수집 상태는 `HealthStatus(level·source·detail)` 구조로 기록하고 level만으로 판정한다(사람이 읽는 문자열 접두어 파싱 금지) |
 | ETF 구조 비교 매트릭스(최대 5) | structure.html |
 | 성과 비교: USD 환산, 직접 날짜 지정, 시장 국면별(상승/횡보/하락 ±3%) 성과, CSV, 가격·분배 분해 | compare.html |
 | 세후 현금흐름 시뮬레이터 + 월별 지급 캘린더 | simulator.html |

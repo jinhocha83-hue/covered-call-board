@@ -47,7 +47,7 @@
 1. `filings.json`에서 처리한 항목의 `reviewed`를 `true`로.
 2. 사라진 종목(`review_queue.json.delisted`)은 상장폐지/명칭변경을 웹으로 확인하고, 명칭변경이면 `strategy_meta.yaml`의 match_name을 새 이름으로 갱신.
 3. 분류 오탐/누락을 발견하면 `config/keywords.yaml`과 `tests/test_pipeline.py`의 파라미터 케이스를 함께 추가한다.
-4. 실행: `pip install -r requirements.txt && pytest -q && PYTHONPATH=src python -m ccboard.build --skip-prices` → 성공해야 커밋.
+4. 실행: `pip install -r requirements.txt && ruff check src scripts tests && pytest -q && PYTHONPATH=src python -m ccboard.build --skip-prices` → 성공해야 커밋.
 
 ## 4. PR 본문 형식
 ```

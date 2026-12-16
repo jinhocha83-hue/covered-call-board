@@ -18,6 +18,8 @@ from pathlib import Path
 
 import requests
 
+from . import sources as S
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "data" / "filings.json"
 SEC_UA = {"User-Agent": os.environ.get("SEC_USER_AGENT", "covered-call-board research contact@example.com")}
@@ -83,10 +85,13 @@ def main() -> int:
             items = fn()
             res += items
             status[name] = f"ok {len(items)}"
-        except Exception as e:  # noqa: BLE001
+        except S.FETCH_ERRORS as e:
             status[name] = f"FAIL {e}"
     prev = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"items": []}
-    keyf = lambda x: (x.get("url"), x.get("form"))  # noqa: E731
+
+    def keyf(x: dict) -> tuple:
+        return x.get("url"), x.get("form")
+
     merged = {keyf(x): x for x in prev.get("items", [])}
     for x in res:
         merged.setdefault(keyf(x), {**x, "reviewed": False})

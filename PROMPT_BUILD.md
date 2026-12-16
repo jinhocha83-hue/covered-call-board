@@ -98,7 +98,7 @@ scripts/sanity_check.py, weekly_issue_body.py, make_sample_data.py, local_refres
 디자인: 텍스트는 텍스트 색(계열색 금지), 범례 상시, crosshair 툴팁, 이중축 금지, Chart.js(jsdelivr).
 
 ## 7. 스케줄
-- `daily.yml`: **KST 화~토 06:40**(UTC 월~금 21:40) + 07:40 재시도. 월요일 새벽엔 새 종가가 없으므로 생략. pytest → 빌드 → `sanity_check.py`(종목수 30%↓ 급감·가격 미수집 50%↑면 중단) → 커밋(`docs/data`, `data/*.json`). 모든 데이터 쓰기 워크플로는 `concurrency: data-write`로 직렬화.
+- `daily.yml`: **KST 화~토 06:40**(UTC 월~금 21:40) + 07:40 재시도. 월요일 새벽엔 새 종가가 없으므로 생략. `ruff check` → pytest → 빌드 → `sanity_check.py`(종목수 30%↓ 급감·가격 미수집 50%↑면 중단) → 커밋(`docs/data`, `data/*.json`). 모든 데이터 쓰기 워크플로는 `concurrency: data-write`로 직렬화.
 - 국내 PC 월 1회(수동): `scripts/local_refresh_taxable.py` → `data/kr_taxable.json` 커밋(과세표준액).
 - `weekly-filings.yml`: 일 08:10 KST — SEC/DART 스캔, 미국 기본정보 갱신, 신규 상장 또는 7일 내 변경이 있으면 changelog 표를 담은 Issue 생성.
 - `monthly-claude-maintenance.yml`(선택, `ANTHROPIC_API_KEY` 또는 `CLAUDE_CODE_OAUTH_TOKEN`): 매월 1일 `PROMPT_MAINTENANCE.md` 수행 → **PR로만** 제출.

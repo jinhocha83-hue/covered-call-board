@@ -13,15 +13,22 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from ccboard import kr_dist as KD  # noqa: E402
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--months", type=int, default=15)
-a = ap.parse_args()
-got = KD.tiger_taxable(a.months)
-if not got:
-    print("TIGER 과표 0건 — 해외 IP이거나 사이트 구조 변경. 국내 네트워크에서 다시 실행하세요.")
-    sys.exit(1)
-added = KD.save_taxable(got)
-print(f"TIGER 과표 {len(got)}건 수신, 신규 {added}건 추가 → {KD.TAXABLE}")
+def main(argv: list[str] | None = None) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))  # 소스 트리에서 바로 실행
+    from ccboard import kr_dist as KD
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--months", type=int, default=15)
+    a = ap.parse_args(argv)
+    got = KD.tiger_taxable(a.months)
+    if not got:
+        print("TIGER 과표 0건 — 해외 IP이거나 사이트 구조 변경. 국내 네트워크에서 다시 실행하세요.")
+        return 1
+    added = KD.save_taxable(got)
+    print(f"TIGER 과표 {len(got)}건 수신, 신규 {added}건 추가 → {KD.TAXABLE}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -83,7 +83,7 @@ def classify(market: str, ticker: str, name: str, kw: dict) -> dict:
     m = re.search(r"(\d{2})\s?%", n)
     if m and out["ratio_type"] in (UNKNOWN, "고정부분"):
         out["ratio_type"], out["call_ratio_pct"] = "고정부분", int(m.group(1))
-    m = re.search(r"\+?(\d{1,2})%\s?프리미엄|target\s?(\d{2})", n, re.I)
+    m = re.search(r"\+?(\d{1,2})%\s?프리미엄|target\s?(\d{2})", n, re.IGNORECASE)
     if m:
         out["target_premium_pct"] = int(m.group(1) or m.group(2))
 

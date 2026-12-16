@@ -16,12 +16,34 @@ import os
 import re
 import time
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import requests
 
 UA = {"User-Agent": "Mozilla/5.0 (covered-call-board; +https://github.com)"}
 TIMEOUT = 30
+
+
+def _yfinance_errors() -> tuple[type[BaseException], ...]:
+    """yfinance 가 던지는 자체 예외(YFException) — 버전에 따라 없을 수 있어 방어적으로 가져온다."""
+    try:
+        from yfinance.exceptions import YFException
+    except ImportError:
+        return ()
+    return (YFException,)
+
+
+# 외부 소스·파일 입출력에서 실제로 올라오는 예외들.
+# - RuntimeError: 우리 코드가 '데이터 없음·GET 실패' 때 던지는 타입(sources._get 등)
+# - OSError/ValueError/TypeError/KeyError/IndexError/AttributeError: 응답·스키마가 바뀔 때
+# - requests.RequestException: 연결·HTTP 오류, YFException: yfinance 자체 오류
+# 이 타입만 잡고, 그 밖의 예외(진짜 버그)는 그대로 터뜨려 드러낸다.
+FETCH_ERRORS: tuple[type[BaseException], ...] = (
+    RuntimeError, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+    requests.RequestException,
+    *_yfinance_errors(),
+)
 
 
 def _get(url: str, **kw) -> requests.Response:
@@ -31,7 +53,7 @@ def _get(url: str, **kw) -> requests.Response:
             r = requests.get(url, headers={**UA, **kw.pop("headers", {})}, timeout=TIMEOUT, **kw)
             r.raise_for_status()
             return r
-        except Exception as e:  # noqa: BLE001
+        except (OSError, requests.RequestException) as e:
             last = e
             time.sleep(2 * (i + 1))
     raise RuntimeError(f"GET 실패: {url} ({last})")
@@ -137,20 +159,26 @@ def yf_history(symbols: list[str], period: str = "5y") -> dict[str, pd.DataFrame
         raw = yf.download(chunk, period=period, auto_adjust=False, actions=True,
                           group_by="ticker", threads=True, progress=False)
         for s in chunk:
-            try:
-                sub = raw[s] if isinstance(raw.columns, pd.MultiIndex) else raw
-                df = pd.DataFrame({
-                    "close": sub["Close"],
-                    "adj": sub["Adj Close"],
-                    "div": sub["Dividends"] if "Dividends" in sub else 0.0,
-                    "volume": sub["Volume"] if "Volume" in sub else float("nan"),
-                }).dropna(subset=["close"])
-                if len(df) > 5:
-                    out[s] = df
-            except Exception:  # noqa: BLE001
-                continue
+            df = _tidy_symbol_frame(raw, s)
+            if df is not None:
+                out[s] = df
         time.sleep(1.5)
     return out
+
+
+def _tidy_symbol_frame(raw: pd.DataFrame, symbol: str) -> pd.DataFrame | None:
+    """일괄 다운로드 결과에서 한 심볼만 뽑아 정리한다. 그 심볼이 없거나 형태가 다르면 None."""
+    try:
+        sub = raw[symbol] if isinstance(raw.columns, pd.MultiIndex) else raw
+        df = pd.DataFrame({
+            "close": sub["Close"],
+            "adj": sub["Adj Close"],
+            "div": sub.get("Dividends", 0.0),
+            "volume": sub.get("Volume", float("nan")),
+        }).dropna(subset=["close"])
+    except (KeyError, ValueError, TypeError, IndexError):
+        return None
+    return df if len(df) > 5 else None
 
 
 def yf_info(symbol: str) -> dict:
@@ -172,7 +200,7 @@ def yf_info(symbol: str) -> dict:
 
 
 # ---------------------------------------------------------------- KRX OpenAPI 지수(선택, KRX_API_KEY)
-KRX_IDX_CACHE = __import__("pathlib").Path(__file__).resolve().parents[2] / "data" / "krx_index_cache.json"
+KRX_IDX_CACHE = Path(__file__).resolve().parents[2] / "data" / "krx_index_cache.json"
 # KRX OpenAPI는 기준일 자료를 '다음 영업일 08:00 KST'에 공개한다. 그 전 실행(06:40·07:40 리프레시)이 받는
 # 빈 응답은 휴장일이 아니라 '아직 미공개'이므로, 이 기간 안의 빈 응답은 캐시에 굳히지 않고 다음 실행에서 다시 받는다.
 KRX_PUBLISH_SETTLE_DAYS = 5
@@ -209,10 +237,9 @@ def krx_index_series(endpoint: str, names: list[str], days: int = 400, max_calls
             day = {}
             for x in rows:
                 nm = str(x.get("IDX_NM", "")).strip()
-                try:
-                    day[nm] = float(str(x.get("CLSPRC_IDX", "")).replace(",", ""))
-                except ValueError:
-                    continue
+                val = _to_float(x.get("CLSPRC_IDX"))
+                if val is not None:
+                    day[nm] = val
             ep[d] = day  # 공개된 빈 응답(휴장일)만 기록해 재요청하지 않음
             time.sleep(0.05)
     finally:
@@ -229,3 +256,11 @@ def krx_index_series(endpoint: str, names: list[str], days: int = 400, max_calls
         sample = next((list(v)[:12] for v in ep.values() if v), [])
         raise RuntimeError(f"지수명 불일치: {names} (응답 예: {sample})")
     return pd.Series(pts).sort_index()
+
+
+def _to_float(v: object) -> float | None:
+    """'1,234.5' 처럼 쉼표가 섞인 숫자 문자열 → float. 숫자가 아니면 None."""
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None

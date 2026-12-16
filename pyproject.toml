@@ -1,0 +1,39 @@
+# 정적 분석 설정 — `ruff check src scripts tests` (CI: pytest 앞 단계)
+#
+# 원칙
+# - 예외는 넓게 잡지 않는다(BLE). 잡을 예외는 실제로 발생하는 타입으로 좁힌다.
+# - `# noqa` 억제는 두지 않는다. 규칙을 끌 필요가 있으면 이유를 적어 여기서 정책으로 정한다.
+# - 줄 길이는 140자. 넘는 줄은 접어 쓴다(한국어 주석 포함).
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+src = ["src", "scripts", "tests"]
+# docs/ 는 생성된 정적 페이지(서드파티 Chart.js 포함) — 검사 대상 아님
+extend-exclude = ["docs", "data"]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle
+    "F",     # pyflakes
+    "W",     # pycodestyle warnings
+    "I",     # import 정렬
+    "UP",    # pyupgrade (구식 문법 현대화)
+    "B",     # bugbear (흔한 버그 패턴)
+    "BLE",   # blind except — 넓은 예외 잡기 금지
+    "C4",    # comprehension
+    "SIM",   # 단순화 가능한 코드
+    "RET",   # 불필요한 return
+    "PIE",   # 잡다한 개선
+    "FURB",  # modernize
+    "S",     # bandit (보안)
+    "RUF",   # ruff 자체 규칙 (RUF100: 쓰이지 않는 noqa)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 테스트는 assert 가 정상이고(pytest), 고정 실행파일(node·git)을 인자 리스트로 부른다(shell 미사용)
+"tests/*" = ["S101", "S603"]
+"scripts/sanity_check.py" = ["S603"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ccboard"]

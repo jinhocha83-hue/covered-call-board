@@ -26,9 +26,13 @@ import re
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import requests
+
+if TYPE_CHECKING:  # 런타임 순환 import 방지(build → kr_dist 방향으로만 의존)
+    from .build import StatusLog
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "data" / "kr_dist_cache.json"
@@ -81,7 +85,7 @@ def _ymd(v: str) -> str:
 def parse_rows(xml: str) -> list[dict]:
     """SEIBro 응답 XML → 행 목록(검증 통과분만). 테스트 가능하도록 분리."""
     out = []
-    for blk in re.findall(r"<result>(.*?)</result>", xml, flags=re.S):
+    for blk in re.findall(r"<result>(.*?)</result>", xml, flags=re.DOTALL):
         d = {k: html.unescape(v) for k, v in re.findall(r'<([A-Z_0-9]+) value="([^"]*)"', blk)}
         isin, rec, pay, amt = d.get("ISIN", ""), d.get("RGT_STD_DT", ""), d.get("TH1_PAY_TERM_BEGIN_DT", ""), d.get("ESTM_STDPRC", "")
         if len(isin) != 12 or len(rec) != 8 or not amt:
@@ -132,10 +136,16 @@ def seibro_month(year: int, month: int, session=None) -> list[dict] | None:
     return rows
 
 
-def refresh_seibro(today: date | None = None, status: dict | None = None) -> dict:
-    """캐시를 갱신하고 {code: [events]} 반환. 실패한 달은 캐시 유지."""
+def refresh_seibro(today: date | None = None, log: StatusLog | None = None) -> dict:
+    """캐시를 갱신하고 {code: [events]} 반환. 실패한 달은 캐시 유지.
+
+    `log`(build.StatusLog)에 수집 상태를 남긴다: 첫 요청부터 실패하면 fail,
+    일부 달만 실패해 캐시로 버티면 warn, 전부 성공하면 ok.
+    """
     today = today or date.today()
-    status = status if status is not None else {}
+    if log is None:  # 순환 import 회피: build 가 kr_dist 를 먼저 import 한다
+        from .build import StatusLog
+        log = StatusLog()
     cache = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {"months": {}}
     months = cache["months"]
     n_back = REFRESH_MONTHS if months else HISTORY_MONTHS
@@ -149,7 +159,7 @@ def refresh_seibro(today: date | None = None, status: dict | None = None) -> dic
             fail += 1
             if i == 0 and fail == 1 and not months:
                 # 첫 달부터 실패 & 캐시 없음 → 서비스 불가로 판단하고 중단(불필요한 요청 방지)
-                status["kr_dist_seibro"] = "FAIL (첫 요청 실패 — 해외 IP 차단 또는 화면 개편 의심)"
+                log.fail("kr_dist_seibro", detail="첫 요청 실패 — 해외 IP 차단 또는 화면 개편 의심")
                 return _by_code(months)
         else:
             months[key] = [r for r in rows if r["kind"] not in SKIP_KINDS]
@@ -162,7 +172,11 @@ def refresh_seibro(today: date | None = None, status: dict | None = None) -> dic
         months.pop(k)
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     CACHE.write_text(json.dumps({"months": months, "updated": today.isoformat()}, ensure_ascii=False), encoding="utf-8")
-    status["kr_dist_seibro"] = f"ok {ok}개월 갱신" + (f", 실패 {fail}개월(캐시 유지)" if fail else "") + f", 캐시 {len(months)}개월"
+    status_detail = f"{ok}개월 갱신" + (f", 실패 {fail}개월(캐시 유지)" if fail else "") + f", 캐시 {len(months)}개월"
+    if fail:
+        log.warn("kr_dist_seibro", detail=status_detail, source="seibro")
+    else:
+        log.ok("kr_dist_seibro", detail=status_detail, source="seibro")
     return _by_code(months)
 
 
@@ -201,9 +215,9 @@ def tiger_taxable(months: int = 15, today: date | None = None) -> dict[str, floa
             if page is None:
                 break
             tot = re.search(r'data-tot-cnt="(\d+)"', page)
-            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, flags=re.S):
-                cells = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, flags=re.S)]
-                code = re.search(r'<p class="code">\((.*?)\)</p>', tr, flags=re.S)
+            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, flags=re.DOTALL):
+                cells = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, flags=re.DOTALL)]
+                code = re.search(r'<p class="code">\((.*?)\)</p>', tr, flags=re.DOTALL)
                 if not code or len(cells) < 7:
                     continue
                 try:
@@ -259,7 +273,7 @@ def ex_date_series(events: list[dict], index: pd.DatetimeIndex) -> pd.Series:
         rec = pd.Timestamp(e["record"])
         pos = index.searchsorted(rec)  # rec 이상 첫 위치
         exi = pos - 1
-        if exi < 0 or (pos == len(index) and rec > index[-1] + pd.Timedelta(days=4)):
+        if exi < 0 or (pos == len(index) and rec > index[-1] + pd.Timedelta(4, "D")):
             continue  # 가격 이력 밖 또는 아직 분배락 전인 분배
         s.iloc[exi] += e["amount"]
     return s
