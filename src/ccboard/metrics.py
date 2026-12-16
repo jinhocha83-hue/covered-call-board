@@ -167,7 +167,7 @@ def dist_pattern(div: pd.Series | None) -> tuple[str | None, str | None]:
     d = d[d.index > d.index[-1] - pd.Timedelta(365, "D")]
     n = len(d)
     if n >= 40:
-        wd = pd.Series(d.index.weekday).mode().iloc[0]
+        wd = pd.Series(d.index.day_of_week).mode().iloc[0]
         return "주배당", f"매주 {WEEKDAY[wd]}요일"
     freq = "월배당" if n >= 10 else "분기배당" if n >= 3 else "반기·연배당"
     day = float(pd.Series(d.index.day).median())

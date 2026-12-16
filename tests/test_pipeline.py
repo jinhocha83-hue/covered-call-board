@@ -239,7 +239,7 @@ def test_dist_pattern_and_history():
     idx = pd.bdate_range("2025-01-01", "2026-12-04")
     close = pd.Series(100.0, index=idx)
     div = pd.Series(0.0, index=idx)
-    div[idx[idx.weekday == 3]] = 0.2
+    div[idx[idx.day_of_week == 3]] = 0.2
     assert M.dist_pattern(div) == ("주배당", "매주 목요일")
     div2 = pd.Series(0.0, index=idx)
     for p in pd.period_range("2025-01", "2026-11", freq="M"):

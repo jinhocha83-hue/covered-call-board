@@ -117,7 +117,7 @@ def main() -> int:
         close = pd.Series(px_vals, index=r.index)
         if f["type2"] == "단일종목" or (mk == "US" and t in ("QDTE", "XDTE")):  # 주배당 샘플
             div = pd.Series(0.0, index=r.index)
-            for d in r.index[r.index.weekday == 3]:
+            for d in r.index[r.index.day_of_week == 3]:
                 div[d] = close[d] * (prem * 5 + 0.0005)
         volume = pd.Series(rng.integers(2e5, 3e6, len(close)), index=close.index).astype(float)
         if mk == "KR":
