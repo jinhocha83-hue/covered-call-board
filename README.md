@@ -48,6 +48,32 @@ python scripts/make_sample_data.py          # (선택) 오프라인 샘플 데�
 python -m http.server -d docs 8000          # http://localhost:8000
 ```
 
+### UI 검증 하네스 (`scripts/verify_board.py`)
+화면을 고친 뒤 다섯 화면(보드·구조 비교·기초지수 비교·시뮬레이터·신규·변경 이력)을 한 명령으로 확인한다. 서버를 띄우고 데스크톱(1440x900)·모바일(390x844)에서 세그·검색·행 클릭(드로어)·CSV·기간·계좌 전환을 눌러 보고, 콘솔 오류·가로 스크롤·하단 독을 검사한 뒤 스크린샷과 `report.json`을 남긴다.
+
+```bash
+pip install -r requirements-verify.txt
+python3 -m playwright install --with-deps chromium   # 최초 1회(브라우저 바이너리)
+python3 scripts/verify_board.py                      # 전부 통과하면 종료 코드 0
+python3 scripts/verify_board.py --port 8123 --out /tmp/verify --timeout 45 --json-only
+```
+
+| 검사 | 통과 기준 |
+|---|---|
+| 콘솔 오류 / 페이지 오류 / HTTP 4xx·5xx | 다섯 화면 × 두 뷰포트 모두 0건 |
+| 가로 스크롤 | `document.scrollWidth == clientWidth` (드로어 연 상태 포함) |
+| 하단 독 | `#pickle-bottom-dock .pdk-i` 7칸, `position: fixed`, 현재 탭 = 커버드콜, 본문 하단 여백 ≥ 독 높이, 하단 콘텐츠와 겹치지 않음 |
+| 보드(index) | 목록 행 > 0·카드 생성(행 수 이상), 표시 개수·갱신 시각 문구, 타일 5칸, 시장(미국)·컬럼(분배)·검색(`TIGER`) 필터 동작, 행 클릭 드로어(내용 200자↑)·Esc 닫기, CSV 내려받기 100줄↑ |
+| 구조 비교 | 딥링크 2종목 매트릭스 열 > 1·행 > 0, 분배율 차트 |
+| 기초지수 비교 | 성과 지표 표 행 > 0, 범례, 기간(3M)·지수(나스닥100) 전환 |
+| 시뮬레이터 | 딥링크 3종목 행 로드, 요약 타일 4칸·내역 표, 계좌 유형(ISA) 전환 |
+| 신규·변경 이력 | 변경 이력·점검 대기 표 행 > 0, 커버리지 진단 타일, 이벤트 필터(편입) |
+
+- 결과물: `downloads/verify-covered-call-board/` 의 스크린샷 PNG(화면별 데스크톱/모바일)와 `report.json`(검사 목록·지표·환경 메모).
+- 종료 코드: `0` 전부 통과 / `1` 실패한 검사 있음 / `2` 실행 환경 문제(playwright·브라우저 없음).
+- 이 워크스페이스에서는 `.local/chromelibs`(libnspr4 등)와 `.cache/ms-playwright`를 스크립트가 스스로 찾아 `LD_LIBRARY_PATH`·`PLAYWRIGHT_BROWSERS_PATH`를 채운다. 다른 환경(CI)에서는 위 두 설치 명령만 먼저 실행하면 같은 명령이 그대로 돈다.
+- 워크플로 파일은 GitHub App 권한(`workflows`)이 없어 커밋하지 않는다. CI에 붙이려면 `daily.yml` 뒤에 위 설치 두 줄 + `python3 scripts/verify_board.py --json-only` 단계를 사람이 추가한다. `pytest` 게이트에는 넣지 않는다(브라우저가 없는 환경에서 테스트가 멈추지 않도록).
+
 ### 품질 게이트
 - `ruff check src scripts tests`: 0건이어야 한다(`pyproject.toml` 규칙, 줄 길이 140자).
 - `pytest`: `filterwarnings = error` — pandas/NumPy 경고도 실패다. 새 경고는 원인을 없앤다.
