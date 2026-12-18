@@ -46,7 +46,7 @@ def test_probe_selectors_match_shell():
     html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert 'id="pickle-bottom-dock"' in html
     assert 'id="tbl"' in html and 'id="cards"' in html
-    assert mod.DOCK_SIZE == 7
+    assert mod.DOCK_SIZE == 8
     assert "pickle-bottom-dock .pdk-i" in mod.METRICS_JS
 
 

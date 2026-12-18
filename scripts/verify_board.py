@@ -9,7 +9,7 @@
  1. docs/ 를 http.server 로 띄운다(fetch 로 JSON 을 읽으므로 file:// 로는 화면이 비어 버린다).
  2. Playwright Chromium 으로 데스크톱 1440x900 과 모바일 390x844 에서 index·compare·simulator·structure·review 를 연다.
  3. 시장/유형/컬럼 세그, 검색, 행 클릭(드로어), CSV 내려받기, 기간·계좌 전환을 눌러 본다.
- 4. 콘솔 오류·페이지 오류·HTTP 4xx/5xx·가로 스크롤·하단 독 7칸·표 행 수를 검사한다.
+ 4. 콘솔 오류·페이지 오류·HTTP 4xx/5xx·가로 스크롤·하단 독 8칸·표 행 수를 검사한다.
  5. 스크린샷 PNG 와 report.json 을 --out 디렉터리에 남긴다(기본: downloads/verify-covered-call-board).
 
 종료 코드
@@ -41,7 +41,7 @@ DEEP_LINKS = {
     "simulator.html": "?ids=KR%3A498400%2CUS%3AJEPI%2CKR%3A486290&acct=GENERAL&amt=100000000",
     "structure.html": "?ids=KR%3A498400%2CKR%3A486290",
 }
-DOCK_SIZE = 7
+DOCK_SIZE = 8
 KST = timezone(timedelta(hours=9))
 
 WORKSPACE = REPO_ROOT.parent
@@ -234,7 +234,7 @@ def check_shell(checks, tag, metrics, mobile, overlap):
         checks.add(f"{tag} · 하단 콘텐츠가 독에 가리지 않음", not overlap["overlap"], overlap)
     if mobile:
         inner = metrics["dockInnerScroll"] or {}
-        checks.add(f"{tag} · 독 7칸이 한 줄 스크롤 컨테이너", inner.get("sw", 0) >= inner.get("cw", 0), inner)
+        checks.add(f"{tag} · 독 {DOCK_SIZE}칸이 한 줄 스크롤 컨테이너", inner.get("sw", 0) >= inner.get("cw", 0), inner)
 
 
 def _px(value):

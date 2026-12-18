@@ -62,7 +62,7 @@ python3 scripts/verify_board.py --port 8123 --out /tmp/verify --timeout 45 --jso
 |---|---|
 | 콘솔 오류 / 페이지 오류 / HTTP 4xx·5xx | 다섯 화면 × 두 뷰포트 모두 0건 |
 | 가로 스크롤 | `document.scrollWidth == clientWidth` (드로어 연 상태 포함) |
-| 하단 독 | `#pickle-bottom-dock .pdk-i` 7칸, `position: fixed`, 현재 탭 = 커버드콜, 본문 하단 여백 ≥ 독 높이, 하단 콘텐츠와 겹치지 않음 |
+| 하단 독 | `#pickle-bottom-dock .pdk-i` 8칸, `position: fixed`, 현재 탭 = 커버드콜, 본문 하단 여백 ≥ 독 높이, 하단 콘텐츠와 겹치지 않음 |
 | 보드(index) | 목록 행 > 0·카드 생성(행 수 이상), 표시 개수·갱신 시각 문구, 타일 5칸, 시장(미국)·컬럼(분배)·검색(`TIGER`) 필터 동작, 행 클릭 드로어(내용 200자↑)·Esc 닫기, CSV 내려받기 100줄↑ |
 | 구조 비교 | 딥링크 2종목 매트릭스 열 > 1·행 > 0, 분배율 차트 |
 | 기초지수 비교 | 성과 지표 표 행 > 0, 범례, 기간(3M)·지수(나스닥100) 전환 |
